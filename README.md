@@ -28,10 +28,6 @@ O projeto combina abordagens complementares de detecção de dados fabricados:
 
 Detalhes metodológicos completos estão documentados no TCC1 e serão referenciados progressivamente conforme os módulos forem implementados.
 
-## Licença
-
-Este projeto está licenciado sob os termos da licença MIT (ver arquivo `LICENSE`).
-
 ## Autor
 Giovanna Paiva Alves
 Desenvolvido como Trabalho de Conclusão de Curso.
