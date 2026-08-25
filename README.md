@@ -16,6 +16,34 @@ O objetivo da FakeNumDetect é oferecer uma ferramenta que analise conjuntos de 
 - **Modelos de Machine Learning** para detecção de padrões anômalos (ex.: Isolation Forest, autoencoders).
 - Um **score de suspeição unificado**, combinando as diferentes evidências estatísticas e de ML em uma única métrica interpretável.
 
+## Estrutura do repositório
+
+```
+FakeNumDetect/
+├── fakenumdetect/       # código-fonte da biblioteca
+│   ├── statistical/     # métodos estatísticos de detecção
+│   ├── ml/               # modelos de Machine Learning
+│   ├── preprocessing/    # preparação e limpeza dos dados de entrada
+│   ├── scoring/           # cálculo do score de suspeição unificado
+│   ├── evaluation/        # métricas de avaliação dos resultados
+│   └── report/             # geração de relatórios de saída
+├── tests/                # testes automatizados
+├── datasets/              # dados utilizados em treino/teste (não versionados)
+├── models/                 # modelos treinados (não versionados)
+├── notebooks/               # experimentos e prototipagem exploratória
+└── README.md
+```
+
+## Instalação (ambiente de desenvolvimento)
+
+```bash
+git clone https://github.com/<seu-usuario>/FakeNumDetect.git
+cd FakeNumDetect
+python -m venv venv
+source venv/bin/activate  # Windows: venv\Scripts\activate
+pip install -r requirements.txt
+```
+
 > A biblioteca ainda não possui uma API pública de uso, pois está em fase inicial de implementação.
 
 ## Metodologia (resumo)

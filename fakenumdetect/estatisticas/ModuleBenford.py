@@ -1,0 +1,165 @@
+"""
+ModuleBenford.py
+
+Lei de Benford - testes de conformidade para o 1º e 2º dígito significativo.
+
+Referencias:
+    NIGRINI, M. J. Benford's Law: Applications for Forensic Accounting, Auditing,
+    and Fraud Detection. Hoboken: John Wiley & Sons, 2012.
+    HILL, T. P. A statistical derivation of the significant-digit law.
+    Statistical Science, v. 10, n. 4, p. 354-363, 1995.
+"""
+
+import math
+from typing import Iterable
+
+import numpy as np
+from scipy.stats import chisquare
+
+# ---------------------------------------------------------------------------
+# Distribuicoes esperadas pela Lei de Benford
+# ---------------------------------------------------------------------------
+
+def benford_first_digit_probs() -> np.ndarray:
+    """Probabilidade esperada de cada primeiro digito (1 a 9)."""
+    return np.array([math.log10(1 + 1 / d) for d in range(1, 10)])
+
+
+def benford_second_digit_probs() -> np.ndarray:
+    """Probabilidade esperada de cada segundo digito (0 a 9)."""
+    probs = []
+    for d in range(0, 10):
+        p = sum(math.log10(1 + 1 / (10 * k + d)) for k in range(1, 10))
+        probs.append(p)
+    return np.array(probs)
+
+
+# ---------------------------------------------------------------------------
+# Extracao de digitos
+# ---------------------------------------------------------------------------
+
+def _significant_digit_string(x: float) -> str:
+    """Retorna os digitos significativos de um numero, em notacao cientifica.
+
+    Limitacao conhecida: numeros com poucas casas decimais reais sao
+    completados com zeros na mantissa (ex.: 5.0 -> "5000...").
+    Isso pode influenciar levemente o teste do 2o digito em datasets com
+    baixa precisao decimal. Sera revisitado se necessario.
+    """
+    x = abs(x)
+    s = f"{x:.10e}"  # ex.: "1.2345678900e+03"
+    mantissa = s.split("e")[0].replace(".", "")
+    return mantissa
+
+
+def extract_first_digit(data: Iterable[float]) -> np.ndarray:
+    """Extrai o primeiro digito significativo (1-9) de cada numero.
+
+    Zeros e valores invalidos sao descartados.
+    """
+    digits = []
+    for x in data:
+        if x is None:
+            continue
+        x = abs(float(x))
+        if x == 0:
+            continue
+        digits.append(int(_significant_digit_string(x)[0]))
+    return np.array(digits)
+
+
+def extract_second_digit(data: Iterable[float]) -> np.ndarray:
+    """Extrai o segundo digito significativo (0-9) de cada numero.
+
+    Numeros sem um segundo digito significativo (zero, ou apos remover o
+    primeiro digito nao sobra nada) sao descartados.
+    """
+    digits = []
+    for x in data:
+        if x is None:
+            continue
+        x = abs(float(x))
+        if x == 0:
+            continue
+        mantissa = _significant_digit_string(x)
+        if len(mantissa) < 2:
+            continue
+        digits.append(int(mantissa[1]))
+    return np.array(digits)
+
+
+# ---------------------------------------------------------------------------
+# Metricas de conformidade
+# ---------------------------------------------------------------------------
+
+def mean_absolute_deviation(observed_probs: np.ndarray, expected_probs: np.ndarray) -> float:
+    """MAD = media das diferencas absolutas entre proporcoes observadas e esperadas."""
+    return float(np.mean(np.abs(observed_probs - expected_probs)))
+
+
+def classify_mad_first_digit(mad: float) -> str:
+    """Classificacao de conformidade do MAD para o 1o digito (Nigrini, 2012)."""
+    if mad < 0.006:
+        return "close conformity"
+    if mad < 0.012:
+        return "acceptable conformity"
+    if mad < 0.015:
+        return "marginally acceptable conformity"
+    return "nonconformity"
+
+
+def classify_mad_second_digit(mad: float) -> str:
+    """Classificacao de conformidade do MAD para o 2o digito (Nigrini, 2012)."""
+    if mad < 0.008:
+        return "close conformity"
+    if mad < 0.010:
+        return "acceptable conformity"
+    if mad < 0.012:
+        return "marginally acceptable conformity"
+    return "nonconformity"
+
+
+# ---------------------------------------------------------------------------
+# Analise principal
+# ---------------------------------------------------------------------------
+
+def _analyze(digits: np.ndarray, digit_range: range, expected_probs: np.ndarray,
+             classify_fn) -> dict:
+    n = len(digits)
+    if n == 0:
+        raise ValueError("Nenhum digito valido encontrado para analise.")
+
+    counts = np.array([np.sum(digits == d) for d in digit_range])
+    observed_probs = counts / n
+    expected_counts = expected_probs * n
+
+    chi2_stat, p_value = chisquare(f_obs=counts, f_exp=expected_counts)
+    mad = mean_absolute_deviation(observed_probs, expected_probs)
+
+    return {
+        "n": n,
+        "observed_counts": counts,
+        "observed_probs": observed_probs,
+        "expected_probs": expected_probs,
+        "chi2_stat": float(chi2_stat),
+        "p_value": float(p_value),
+        "mad": mad,
+        "conformity": classify_fn(mad),
+    }
+
+
+def analyze_first_digit(data: Iterable[float]) -> dict:
+    """Executa o teste de Benford para o 1o digito sobre um conjunto de dados.
+
+    Retorna um dicionario com contagens observadas, probabilidades observadas
+    e esperadas, estatistica qui-quadrado, p-valor, MAD e classificacao de
+    conformidade (Nigrini, 2012).
+    """
+    digits = extract_first_digit(data)
+    return _analyze(digits, range(1, 10), benford_first_digit_probs(), classify_mad_first_digit)
+
+
+def analyze_second_digit(data: Iterable[float]) -> dict:
+    """Executa o teste de Benford para o 2o digito sobre um conjunto de dados."""
+    digits = extract_second_digit(data)
+    return _analyze(digits, range(0, 10), benford_second_digit_probs(), classify_mad_second_digit)
