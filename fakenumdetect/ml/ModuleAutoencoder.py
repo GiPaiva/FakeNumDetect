@@ -15,7 +15,7 @@ altissima dimensionalidade, ex.: FakeData com ~17k genes):
 IMPORTANTE - normalizacao e responsabilidade de quem chama:
 Ao contrario do Isolation Forest, o Autoencoder EXIGE dados padronizados
 (sensivel a escala, por ser treinado por gradiente). Este modulo NAO
-padroniza os dados internamente, isso e uma decisao de pre-processamento
+padroniza os dados internamente,isso e uma decisao de pre-processamento
 (ver Fase 2: normalizar so no treino, aplicar em val/teste). Espera-se que
 X_train/X_val/X_test ja cheguem padronizados (ex.: via StandardScaler
 ajustado somente no treino) antes de chamar estas funcoes.
@@ -29,6 +29,7 @@ Referencia:
 """
 
 import numpy as np
+import itertools
 import torch
 import torch.nn as nn
 
@@ -136,7 +137,7 @@ def train_autoencoder(model: Autoencoder, X_train, X_val, epochs: int = 100,
 
 
 def reconstruction_error(model: Autoencoder, X) -> np.ndarray:
-    """Erro de reconstrucao (MSE por amostra), quanto maior, mais anomalo."""
+    """Erro de reconstrucao (MSE por amostra),quanto maior, mais anomalo."""
     model.eval()
     X_t = torch.tensor(np.asarray(X), dtype=torch.float32)
     with torch.no_grad():
@@ -185,7 +186,7 @@ def determine_threshold_mad(model: Autoencoder, X_val, k: float = 3.0) -> float:
     sob normalidade: MAD * 1.4826).
 
     Mais robusto que percentil puro quando a validacao e pequena e/ou a
-    distribuicao de erro tem outliers mesmo entre inliers, confirmado
+    distribuicao de erro tem outliers mesmo entre inliers,confirmado
     empiricamente no breastw: k=3 deu F1=0.973 vs F1=0.831 do percentil-95
     (ambos usando o score BRUTO, sem o bug de normalizacao separada).
 
@@ -197,3 +198,58 @@ def determine_threshold_mad(model: Autoencoder, X_val, k: float = 3.0) -> float:
     mad = float(np.median(np.abs(errors - median)))
     robust_std = mad * 1.4826
     return median + k * robust_std
+
+
+def calibrate_autoencoder(X_train, X_val, param_grid: dict = None, epochs: int = 100,
+                           patience: int = 10, random_state: int = 42) -> dict:
+    """Grid search NAO-SUPERVISIONADO de hiperparametros do Autoencoder.
+
+    Como treino e validacao so tem inliers (nunca vemos anomalia antes do
+    teste), o criterio e a propria PERDA DE VALIDACAO (MSE) alcancada com
+    early stopping,menor perda de reconstrucao em dado conhecidamente
+    normal = melhor ajuste, sem usar nenhuma label de anomalia. Mesma
+    logica do `calibrate_isolation_forest`, adaptada ao autoencoder.
+
+    X_train/X_val devem estar padronizados (fit do scaler so no treino)
+    antes de chamar esta funcao,ver aviso no topo do modulo.
+
+    Retorna um dict com: 'model' (o melhor modelo, ja treinado), 'params'
+    (hiperparametros escolhidos), 'val_loss' (menor perda de validacao
+    alcancada).
+    """
+    if param_grid is None:
+        param_grid = {
+            "hidden_cap": [64, 128, 256],
+            "dropout": [0.0, 0.1, 0.2],
+        }
+
+    keys = list(param_grid.keys())
+    value_lists = [param_grid[k] for k in keys]
+
+    best_val_loss = float("inf")
+    best_params = None
+    best_model = None
+
+    for combo in itertools.product(*value_lists):
+        params = dict(zip(keys, combo))
+        model = build_autoencoder(
+            n_features=np.asarray(X_train).shape[1],
+            hidden_cap=params.get("hidden_cap", 256),
+            dropout=params.get("dropout", 0.1),
+            random_state=random_state,
+        )
+        result = train_autoencoder(
+            model, X_train, X_val, epochs=epochs, patience=patience,
+            lr=params.get("lr", 1e-3), batch_size=params.get("batch_size", 32),
+            random_state=random_state,
+        )
+        if result["best_val_loss"] < best_val_loss:
+            best_val_loss = result["best_val_loss"]
+            best_params = params
+            best_model = result["model"]
+
+    return {
+        "model": best_model,
+        "params": best_params,
+        "val_loss": best_val_loss,
+    }

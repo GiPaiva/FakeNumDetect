@@ -17,6 +17,9 @@ avaliar em teste, sempre passe explicitamente o threshold decidido na
 validacao (`evaluate(y_test, score_test, threshold=threshold_da_validacao)`).
 """
 
+import json
+import os
+from datetime import datetime, timezone
 from typing import Optional
 
 import numpy as np
@@ -83,3 +86,21 @@ def evaluate(y_true, y_score, threshold: Optional[float] = None) -> dict:
         "threshold_source": threshold_source,
         "n": len(y_true),
     }
+
+
+def append_result_to_jsonl(filepath: str, record: dict) -> None:
+    """Adiciona um registro de resultado como uma linha JSON a um arquivo
+    .jsonl (cria o arquivo/pasta se nao existirem). Cada chamada ADICIONA
+    uma linha nova, o arquivo funciona como um historico cumulativo de
+    experimentos (uma linha por execucao), nao um resumo de "1 por
+    dataset". Um timestamp UTC e adicionado automaticamente se ausente.
+    """
+    record = dict(record)
+    record.setdefault("timestamp", datetime.now(timezone.utc).isoformat())
+
+    directory = os.path.dirname(filepath)
+    if directory:
+        os.makedirs(directory, exist_ok=True)
+
+    with open(filepath, "a", encoding="utf-8") as f:
+        f.write(json.dumps(record, ensure_ascii=False) + "\n")

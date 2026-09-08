@@ -103,3 +103,26 @@ def split_normal_anomaly(n_samples: int, y: Optional[np.ndarray] = None,
     test_idx = rng.permutation(test_idx)
 
     return train_idx, val_idx, test_idx
+
+
+def split_train_for_pseudo_validation(n_train: int, val_fraction: float = 0.2,
+                                       random_state: int = 42):
+    """Divide um conjunto de treino (100% inliers) em treino-reduzido +
+    pseudo-validacao, para datasets que nao fornecem split de validacao
+    proprio (ex.: MacrOData, ver aviso em ModuleLoaderMacrOData.py).
+
+    Retorna indices RELATIVOS ao array de treino original (nao ao dataset
+    inteiro), quem chama deve indexar X_train com esses indices.
+
+    IMPORTANTE: isso NUNCA deve ser usado no lugar do teste real. E so
+    para ter alguma base de calibracao/threshold sem tocar no teste.
+    """
+    if not (0 < val_fraction < 1):
+        raise ValueError(f"val_fraction deve estar entre 0 e 1, recebido: {val_fraction}")
+
+    rng = np.random.default_rng(random_state)
+    idx = rng.permutation(n_train)
+    n_val = int(round(val_fraction * n_train))
+    pseudo_val_idx = idx[:n_val]
+    train_sub_idx = idx[n_val:]
+    return train_sub_idx, pseudo_val_idx

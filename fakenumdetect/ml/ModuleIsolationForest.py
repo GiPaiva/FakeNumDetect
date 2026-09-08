@@ -5,7 +5,7 @@ Deteccao de anomalias em dados numericos via Isolation Forest.
 
 Escopo desta etapa: ESQUELETO da integracao com o Isolation Forest do
 scikit-learn (treino, predicao de rotulos e calculo de score de
-suspeicao). Usando dados sinteticos apenas para validar que o pipeline funciona mecanicamente.
+suspeicao).
 
 Referencia:
     LIU, F. T.; TING, K. M.; ZHOU, Z.-H. Isolation Forest. In: IEEE
@@ -13,6 +13,7 @@ Referencia:
 """
 
 import numpy as np
+import itertools
 from sklearn.ensemble import IsolationForest
 
 
@@ -87,6 +88,10 @@ def calibrate_isolation_forest(X_train, X_val, param_grid: dict = None,
                                 random_state: int = 42) -> dict:
     """Grid search NAO-SUPERVISIONADO de hiperparametros do Isolation Forest.
 
+    Aceita QUALQUER combinacao de hiperparametros do scikit-learn (ex.:
+    n_estimators, contamination, max_samples, max_features) via
+    param_grid, nao esta mais restrito a apenas duas chaves fixas.
+
     Como o split do projeto garante que treino E validacao so tem inliers
     (nunca vemos anomalia antes do teste), nao ha como otimizar F1/PR-AUC
     na validacao. O criterio usado aqui e o `decision_function` BRUTO do
@@ -109,24 +114,23 @@ def calibrate_isolation_forest(X_train, X_val, param_grid: dict = None,
     X_train = _as_2d(X_train)
     X_val = _as_2d(X_val)
 
+    keys = list(param_grid.keys())
+    value_lists = [param_grid[k] for k in keys]
+
     best_val_score = -np.inf
     best_params = None
     best_model = None
 
-    for n_estimators in param_grid["n_estimators"]:
-        for contamination in param_grid["contamination"]:
-            model = build_isolation_forest(
-                n_estimators=n_estimators,
-                contamination=contamination,
-                random_state=random_state,
-            )
-            fit_isolation_forest(model, X_train)
-            val_score = float(np.mean(model.decision_function(X_val)))
+    for combo in itertools.product(*value_lists):
+        params = dict(zip(keys, combo))
+        model = build_isolation_forest(random_state=random_state, **params)
+        fit_isolation_forest(model, X_train)
+        val_score = float(np.mean(model.decision_function(X_val)))
 
-            if val_score > best_val_score:
-                best_val_score = val_score
-                best_params = {"n_estimators": n_estimators, "contamination": contamination}
-                best_model = model
+        if val_score > best_val_score:
+            best_val_score = val_score
+            best_params = params
+            best_model = model
 
     return {
         "model": best_model,

@@ -20,11 +20,11 @@ IMPORTANTE - colunas excluidas das features por vazamento/identificacao:
 
 IMPORTANTE - diferenca em relacao ao que foi assumido na Fase 2:
 O dataset real NAO fornece medias/desvio-padrao/N ja agregados por
-"tabela reportada" (o formato classico que GRIM/SPRITE esperam) -- e
+"tabela reportada" (o formato classico que GRIM/SPRITE esperam), e
 dado bruto por empresa-ano. Para usar GRIM/SPRITE aqui, sera necessario
 agregar (ex.: media e DP de uma variavel por empresa, ao longo dos anos
 fiscais disponiveis, com N = numero de anos) como uma etapa SEPARADA,
-fora deste loader. Isso ainda nao foi implementado -- ver conversa para
+fora deste loader. Isso ainda nao foi implementado, ver conversa para
 decidir a agregacao antes de codar.
 """
 
@@ -90,7 +90,7 @@ def aggregate_by_company(path: str, variable: str = "at", min_years: int = 2,
                           decimals: int = 2) -> list:
     """Agrega o JarFraud por empresa (gvkey), gerando um (media, desvio-padrao, N)
     por empresa a partir dos valores de `variable` ao longo dos anos fiscais
-    disponiveis -- formato de entrada esperado por GRIM/SPRITE.
+    disponiveis, formato de entrada esperado por GRIM/SPRITE.
 
     label: 1 se a empresa teve fraude (misstate=1) em QUALQUER ano disponivel,
     0 caso contrario.
@@ -101,7 +101,7 @@ def aggregate_by_company(path: str, variable: str = "at", min_years: int = 2,
     AVISO METODOLOGICO: GRIM/SPRITE foram concebidos para escalas inteiras
     limitadas (ex.: Likert 1-5). Variaveis contabeis continuas (ex.: 'at' em
     milhoes de dolares) nao tem essa granularidade nem limite superior natural
-    -- os parametros `min_val`/`max_val`/decimais do SPRITE precisam ser
+   , os parametros `min_val`/`max_val`/decimais do SPRITE precisam ser
     escolhidos com cuidado (ex.: redefinir a unidade de granularidade) antes
     de interpretar o resultado como evidencia de inconsistencia. Isso fica
     para quando o teste for de fato rodado, nao e resolvido por esta funcao.

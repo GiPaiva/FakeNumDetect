@@ -1,7 +1,7 @@
 """
 ModuleLoaderFakeData.py
 
-Loader para o dataset FakeData (Bradshaw & Payne, 2021) -- dados reais de
+Loader para o dataset FakeData (Bradshaw & Payne, 2021), dados reais de
 numero de copia genica (CNA) do CPTAC, com amostras fabricadas conhecidas
 (geracao aleatoria, resampling ou imputacao).
 
@@ -15,7 +15,7 @@ Convencao de label adotada (consistente com os demais loaders do projeto):
     y = 1  -> 'phony' (fabricado / anomalia)
 
 Split: conforme definido na Fase 2, este dataset usa split simples 50/50
-(sem validacao propria, por ser um dataset pequeno) -- reaproveitamos a
+(sem validacao propria, por ser um dataset pequeno), reaproveitamos a
 mesma logica de `split_normal_anomaly` com ratios=(0.5, 0.0, 0.5): metade
 dos reais no treino, a outra metade dos reais + todos os fabricados no
 teste.
