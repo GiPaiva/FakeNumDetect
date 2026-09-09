@@ -8,6 +8,7 @@ from fakenumdetect.estatisticas.ModuleBenford import (
     extract_second_digit,
     analyze_first_digit,
     analyze_second_digit,
+    benford_record_suspicion_score,
 )
 
 
@@ -90,3 +91,34 @@ def test_analyze_first_digit_non_conforming_data(non_conforming_data):
 def test_analyze_first_digit_empty_raises():
     with pytest.raises(ValueError):
         analyze_first_digit([])
+
+
+# ---------------------------------------------------------------------------
+# Score de suspeicao por registro
+# ---------------------------------------------------------------------------
+
+def test_benford_record_suspicion_score_rare_digit_scores_higher():
+    scores = benford_record_suspicion_score(np.array([100, 900]))
+    assert scores[1] > scores[0]  # digito 9 (raro) mais suspeito que digito 1 (comum)
+
+
+def test_benford_record_suspicion_score_2d_input():
+    X = np.array([[100, 200], [900, 800]])
+    scores = benford_record_suspicion_score(X)
+    assert scores.shape == (2,)
+    assert scores[1] > scores[0]
+
+
+def test_benford_record_suspicion_score_ignores_zero():
+    scores = benford_record_suspicion_score(np.array([0, 100]))
+    assert scores[0] == 0.0  # linha so com zero -> sem digito valido -> 0
+    assert scores[1] > 0
+
+
+def test_benford_record_suspicion_score_no_warnings_on_all_invalid_row():
+    import warnings
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        X = np.array([[0, 0], [100, 200]])
+        scores = benford_record_suspicion_score(X)
+    assert scores[0] == 0.0
