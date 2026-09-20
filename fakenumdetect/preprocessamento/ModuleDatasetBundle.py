@@ -109,10 +109,10 @@ def split_train_for_pseudo_validation(n_train: int, val_fraction: float = 0.2,
                                        random_state: int = 42):
     """Divide um conjunto de treino (100% inliers) em treino-reduzido +
     pseudo-validacao, para datasets que nao fornecem split de validacao
-    proprio (ex.: MacrOData, ver aviso em ModuleLoaderMacrOData.py).
+    proprio (ex.: MacrOData -- ver aviso em ModuleLoaderMacrOData.py).
 
     Retorna indices RELATIVOS ao array de treino original (nao ao dataset
-    inteiro), quem chama deve indexar X_train com esses indices.
+    inteiro) -- quem chama deve indexar X_train com esses indices.
 
     IMPORTANTE: isso NUNCA deve ser usado no lugar do teste real. E so
     para ter alguma base de calibracao/threshold sem tocar no teste.
@@ -126,3 +126,72 @@ def split_train_for_pseudo_validation(n_train: int, val_fraction: float = 0.2,
     pseudo_val_idx = idx[:n_val]
     train_sub_idx = idx[n_val:]
     return train_sub_idx, pseudo_val_idx
+
+
+def generate_kfold_semi_supervised(y: np.ndarray, n_splits: int = 10,
+                                    val_fraction: float = 0.2,
+                                    random_state: int = 42) -> list:
+    """Gera folds de validacao cruzada estratificada para deteccao de
+    anomalia semi-supervisionada (IF/AE treinam SOMENTE em normais).
+
+    Diferente do StratifiedKFold padrao do sklearn: aqui, para cada fold,
+    a parte de TREINO e filtrada para conter so inliers (y=0) -- as
+    anomalias do "resto" nunca entram no treino, so no teste do fold em
+    que caem. Isso preserva a mesma regra ja usada em
+    `split_normal_anomaly` (treino/validacao so com inliers), mas agora
+    repetida k vezes com folds de teste diferentes, em vez de um unico
+    split fixo.
+
+    Cada fold da lista retornada e um dict com:
+      - 'train_idx': indices (do array original) para treino (so inliers)
+      - 'val_idx': indices para pseudo-validacao (so inliers, fatiados do
+        proprio treino do fold via `split_train_for_pseudo_validation`)
+      - 'test_idx': indices do fold de teste (inliers + anomalias que
+        caíram nesse fold)
+
+    As anomalias sao distribuidas entre os k folds de teste via
+    StratifiedKFold (proporcional, evitando fold sem nenhuma anomalia
+    quando o total de anomalias >= n_splits). Datasets com poucas
+    anomalias totais (ex.: FakeData) podem ter folds com poucas ou
+    nenhuma anomalia, isso deve ser reportado, nao escondido.
+    """
+    from sklearn.model_selection import StratifiedKFold
+
+    y = np.asarray(y)
+    n_anomalias = int((y == 1).sum())
+    if n_anomalias < n_splits:
+        raise ValueError(
+            f"Dataset tem so {n_anomalias} anomalias, menos que n_splits={n_splits}. "
+            "StratifiedKFold nao consegue garantir 1+ anomalia por fold nesse caso -- "
+            "reduza n_splits ou documente a limitacao explicitamente."
+        )
+
+    all_idx = np.arange(len(y))
+    skf = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=random_state)
+
+    folds = []
+    for fold_num, (resto_idx, test_idx) in enumerate(skf.split(all_idx, y)):
+        resto_idx_real = all_idx[resto_idx]
+        test_idx_real = all_idx[test_idx]
+
+        # treino do fold: SOMENTE inliers do "resto" (nunca anomalias)
+        resto_y = y[resto_idx_real]
+        treino_pool_idx = resto_idx_real[resto_y == 0]
+
+        train_sub_rel, pseudo_val_rel = split_train_for_pseudo_validation(
+            len(treino_pool_idx), val_fraction=val_fraction,
+            random_state=random_state + fold_num,  # varia por fold, mas reproduzivel
+        )
+        train_idx = treino_pool_idx[train_sub_rel]
+        val_idx = treino_pool_idx[pseudo_val_rel]
+
+        folds.append({
+            "fold": fold_num,
+            "train_idx": train_idx,
+            "val_idx": val_idx,
+            "test_idx": test_idx_real,
+            "n_test": len(test_idx_real),
+            "n_anomalias_test": int((y[test_idx_real] == 1).sum()),
+        })
+
+    return folds

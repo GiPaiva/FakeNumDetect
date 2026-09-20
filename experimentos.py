@@ -2,7 +2,6 @@ import importlib.util
 import os
 import sys
 
-# Lista com os 8 scripts exatamente na ordem que você deseja executar
 EXPERIMENTS = [
     "./experiments/run_autoencoder_breastw.py",
     "./experiments/run_autoencoder_fakedata.py",
@@ -12,6 +11,8 @@ EXPERIMENTS = [
     "./experiments/run_isolation_forest_fakedata.py",
     "./experiments/run_isolation_forest_jarfraud.py",
     "./experiments/run_isolation_forest_macrodata.py",
+    # "./experiments/run_comparacao_estatistica.py",
+    "./experiments/run_kfold_breastw_etapa1.py"
 ]
 
 def run_script(script_path):
