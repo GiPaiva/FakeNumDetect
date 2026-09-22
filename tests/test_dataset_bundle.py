@@ -148,3 +148,69 @@ def test_generate_kfold_semi_supervised_val_fraction_respected():
         n_treino_total = len(f["train_idx"]) + len(f["val_idx"])
         proporcao_val = len(f["val_idx"]) / n_treino_total
         assert proporcao_val == pytest.approx(0.3, abs=0.02)
+
+
+# ---------------------------------------------------------------------------
+# generate_kfold_semi_supervised com calibracao -- validado com dado real
+# ---------------------------------------------------------------------------
+
+def test_generate_kfold_com_calibracao_real_data_breastw():
+    """Fatia de calibracao deve ser rotulada (tem as duas classes), nunca
+    sobrepor treino/val/teste, e nao vazar o fold de teste."""
+    bundle = load_adbench(FIXTURE_PATH)
+    y = bundle.y
+
+    folds = generate_kfold_semi_supervised(
+        y, n_splits=10, random_state=42, incluir_calibracao=True,
+    )
+
+    for f in folds:
+        assert "calibracao_idx" in f
+        calib_idx = f["calibracao_idx"]
+        train_idx, val_idx, test_idx = f["train_idx"], f["val_idx"], f["test_idx"]
+
+        # calibracao deve ter as duas classes (e o ponto principal dela)
+        assert (y[calib_idx] == 1).sum() > 0
+        assert (y[calib_idx] == 0).sum() > 0
+        assert f["n_anomalias_calibracao"] == int((y[calib_idx] == 1).sum())
+        assert f["n_calibracao"] == len(calib_idx)
+
+        # sem overlap com nada
+        assert set(calib_idx).isdisjoint(set(train_idx))
+        assert set(calib_idx).isdisjoint(set(val_idx))
+        assert set(calib_idx).isdisjoint(set(test_idx))
+
+        # treino/val continuam 100% inliers (regra semi-supervisionada preservada)
+        assert (y[train_idx] == 1).sum() == 0
+        assert (y[val_idx] == 1).sum() == 0
+
+
+def test_generate_kfold_com_calibracao_balanceada_por_padrao():
+    y = np.array([0] * 900 + [1] * 100)
+    folds = generate_kfold_semi_supervised(
+        y, n_splits=5, random_state=1, incluir_calibracao=True,
+    )
+    for f in folds:
+        calib_idx = f["calibracao_idx"]
+        n_anom = int((y[calib_idx] == 1).sum())
+        n_normais = int((y[calib_idx] == 0).sum())
+        assert n_anom == n_normais  # calibracao_balanceada=True e o padrao
+
+
+def test_generate_kfold_sem_calibracao_nao_tem_a_chave():
+    y = np.array([0] * 90 + [1] * 10)
+    folds = generate_kfold_semi_supervised(y, n_splits=5, random_state=1)
+    for f in folds:
+        assert "calibracao_idx" not in f
+
+
+def test_generate_kfold_com_calibracao_nao_reduz_anomalias_do_teste():
+    """As anomalias do fold de teste nao devem ser afetadas pela
+    calibracao -- calibracao so mexe no 'resto' (fora do teste)."""
+    y = np.array([0] * 900 + [1] * 100)
+    folds_sem = generate_kfold_semi_supervised(y, n_splits=5, random_state=7)
+    folds_com = generate_kfold_semi_supervised(y, n_splits=5, random_state=7, incluir_calibracao=True)
+
+    for fs, fc in zip(folds_sem, folds_com):
+        assert np.array_equal(fs["test_idx"], fc["test_idx"])
+        assert fs["n_anomalias_test"] == fc["n_anomalias_test"]

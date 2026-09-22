@@ -109,10 +109,10 @@ def split_train_for_pseudo_validation(n_train: int, val_fraction: float = 0.2,
                                        random_state: int = 42):
     """Divide um conjunto de treino (100% inliers) em treino-reduzido +
     pseudo-validacao, para datasets que nao fornecem split de validacao
-    proprio (ex.: MacrOData -- ver aviso em ModuleLoaderMacrOData.py).
+    proprio (ex.: MacrOData, ver aviso em ModuleLoaderMacrOData.py).
 
     Retorna indices RELATIVOS ao array de treino original (nao ao dataset
-    inteiro) -- quem chama deve indexar X_train com esses indices.
+    inteiro), quem chama deve indexar X_train com esses indices.
 
     IMPORTANTE: isso NUNCA deve ser usado no lugar do teste real. E so
     para ter alguma base de calibracao/threshold sem tocar no teste.
@@ -130,12 +130,14 @@ def split_train_for_pseudo_validation(n_train: int, val_fraction: float = 0.2,
 
 def generate_kfold_semi_supervised(y: np.ndarray, n_splits: int = 10,
                                     val_fraction: float = 0.2,
-                                    random_state: int = 42) -> list:
+                                    random_state: int = 42,
+                                    incluir_calibracao: bool = False,
+                                    calibracao_balanceada: bool = True) -> list:
     """Gera folds de validacao cruzada estratificada para deteccao de
     anomalia semi-supervisionada (IF/AE treinam SOMENTE em normais).
 
     Diferente do StratifiedKFold padrao do sklearn: aqui, para cada fold,
-    a parte de TREINO e filtrada para conter so inliers (y=0) -- as
+    a parte de TREINO e filtrada para conter so inliers (y=0), as
     anomalias do "resto" nunca entram no treino, so no teste do fold em
     que caem. Isso preserva a mesma regra ja usada em
     `split_normal_anomaly` (treino/validacao so com inliers), mas agora
@@ -148,6 +150,23 @@ def generate_kfold_semi_supervised(y: np.ndarray, n_splits: int = 10,
         proprio treino do fold via `split_train_for_pseudo_validation`)
       - 'test_idx': indices do fold de teste (inliers + anomalias que
         caíram nesse fold)
+
+    Se `incluir_calibracao=True`, cada fold ganha tambem:
+      - 'calibracao_idx': uma fatia ROTULADA (inliers + anomalias reais),
+        tirada do "resto" do fold (nunca do proprio fold de teste), usada
+        EXCLUSIVAMENTE para calibrar os pesos do score unificado (nunca
+        para treinar IF/AE nem para decidir threshold). Resolve o
+        bloqueio de que treino/validacao sao 100% inliers por desenho,
+        antes desta opcao, as anomalias do "resto" de cada fold eram
+        simplesmente descartadas (nunca apareciam em treino, validacao
+        OU calibracao); agora elas viram a fonte de sinal rotulado da
+        calibracao, sem nunca tocar no fold de teste (sem leakage).
+        Se `calibracao_balanceada=True` (padrao), a parte de inliers da
+        calibracao e amostrada para ter o MESMO tamanho da parte de
+        anomalias (calibracao balanceada 1:1), mais estavel para a
+        regressao logistica que ajusta os pesos. Datasets com poucas
+        anomalias totais podem gerar fatias de calibracao pequenas;
+        isso deve ser reportado, nao escondido.
 
     As anomalias sao distribuidas entre os k folds de teste via
     StratifiedKFold (proporcional, evitando fold sem nenhuma anomalia
@@ -162,21 +181,40 @@ def generate_kfold_semi_supervised(y: np.ndarray, n_splits: int = 10,
     if n_anomalias < n_splits:
         raise ValueError(
             f"Dataset tem so {n_anomalias} anomalias, menos que n_splits={n_splits}. "
-            "StratifiedKFold nao consegue garantir 1+ anomalia por fold nesse caso -- "
+            "StratifiedKFold nao consegue garantir 1+ anomalia por fold nesse caso, "
             "reduza n_splits ou documente a limitacao explicitamente."
         )
 
     all_idx = np.arange(len(y))
     skf = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=random_state)
 
+    rng_calibracao = np.random.default_rng(random_state)
+
     folds = []
     for fold_num, (resto_idx, test_idx) in enumerate(skf.split(all_idx, y)):
         resto_idx_real = all_idx[resto_idx]
         test_idx_real = all_idx[test_idx]
-
-        # treino do fold: SOMENTE inliers do "resto" (nunca anomalias)
         resto_y = y[resto_idx_real]
-        treino_pool_idx = resto_idx_real[resto_y == 0]
+
+        resto_normais_idx = resto_idx_real[resto_y == 0]
+        resto_anomalias_idx = resto_idx_real[resto_y == 1]
+
+        calibracao_idx = None
+        if incluir_calibracao:
+            calib_anomalias_idx = resto_anomalias_idx  # usa todas, antes eram descartadas
+
+            if calibracao_balanceada:
+                n_normais_calib = min(len(calib_anomalias_idx), len(resto_normais_idx))
+            else:
+                n_normais_calib = min(len(resto_anomalias_idx), len(resto_normais_idx))
+
+            perm_normais = rng_calibracao.permutation(len(resto_normais_idx))
+            calib_normais_idx = resto_normais_idx[perm_normais[:n_normais_calib]]
+            treino_pool_idx = resto_normais_idx[perm_normais[n_normais_calib:]]
+
+            calibracao_idx = np.concatenate([calib_normais_idx, calib_anomalias_idx])
+        else:
+            treino_pool_idx = resto_normais_idx
 
         train_sub_rel, pseudo_val_rel = split_train_for_pseudo_validation(
             len(treino_pool_idx), val_fraction=val_fraction,
@@ -185,13 +223,19 @@ def generate_kfold_semi_supervised(y: np.ndarray, n_splits: int = 10,
         train_idx = treino_pool_idx[train_sub_rel]
         val_idx = treino_pool_idx[pseudo_val_rel]
 
-        folds.append({
+        fold_dict = {
             "fold": fold_num,
             "train_idx": train_idx,
             "val_idx": val_idx,
             "test_idx": test_idx_real,
             "n_test": len(test_idx_real),
             "n_anomalias_test": int((y[test_idx_real] == 1).sum()),
-        })
+        }
+        if incluir_calibracao:
+            fold_dict["calibracao_idx"] = calibracao_idx
+            fold_dict["n_calibracao"] = len(calibracao_idx)
+            fold_dict["n_anomalias_calibracao"] = int((y[calibracao_idx] == 1).sum())
+
+        folds.append(fold_dict)
 
     return folds

@@ -1,9 +1,9 @@
 """
 run_kfold_breastw_etapa1.py
 
-ETAPA 1 (validacao de design): roda o protocolo estatistico do TCC1 --
+ETAPA 1 (validacao de design): roda o protocolo estatistico do TCC1,
 10-fold CV semi-supervisionada, comparando Isolation Forest, Autoencoder
-e o Score Unificado (IF + AE + Benford) -- SO no breastw, antes de rodar
+e o Score Unificado (IF + AE + Benford), SO no breastw, antes de rodar
 nos outros 3 datasets. Objetivo: validar que o desenho do k-fold e da
 comparacao funciona corretamente com dado real, antes de pagar o custo
 computacional de rodar em datasets maiores (especialmente JarFraud).
@@ -13,7 +13,7 @@ aninhada, o "correto" mais rigoroso, mas caro). Em vez disso, reusa-se o
 MESMO hiperparametro ja calibrado no split original (documentado em
 results/results_isolation_forest.jsonl e results_autoencoder.jsonl) em
 todos os 10 folds. Isso e uma simplificacao que deve ser declarada
-explicitamente como tal no TCC2 -- nao e CV aninhada de verdade.
+explicitamente como tal no TCC2, nao e CV aninhada de verdade.
 
 Threshold por fold: SEMPRE derivado da pseudo-validacao daquele fold
 (nunca do teste), seguindo a mesma regra anti-leakage ja usada no
@@ -57,8 +57,8 @@ HERE = os.path.dirname(__file__)
 FIXTURE_PATH = os.path.join(HERE, "..", "tests", "fixtures", "4_breastw.npz")
 RESULTS_PATH = os.path.join(HERE, "..", "results", "results_kfold_comparacao.jsonl")
 
-# hiperparametros ja calibrados no split original (results_*.jsonl),
-# REUSADOS em todos os folds -- ver aviso metodologico no docstring
+# hiperparametros ja calibrados no split original
+# REUSADOS em todos os folds
 IF_PARAMS = {"n_estimators": 50, "contamination": 0.01}
 AE_PARAM_GRID = {"hidden_cap": [8], "dropout": [0.0]}
 AE_EPOCHS, AE_PATIENCE = 100, 10
@@ -68,7 +68,7 @@ N_SPLITS = 10
 
 def _normalize_com_referencia(score, ref_min, ref_max):
     """Normaliza `score` usando min/max de referencia (da validacao do
-    fold, nunca do teste) -- evita reusar o proprio array para definir
+    fold, nunca do teste), evita reusar o proprio array para definir
     escala, o que vazaria informacao do conjunto avaliado."""
     if ref_max - ref_min == 0:
         return np.zeros_like(score, dtype=float)

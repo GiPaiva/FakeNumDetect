@@ -1,0 +1,417 @@
+"""
+run_kfold_comparacao.py
+
+Generalizacao de run_kfold_breastw_etapa1.py (ja validado com dado real)
+para os 4 datasets do projeto: 4_breastw, AcademicAnomaly,
+fakedata_real_experiment, jarfraud_full_experiment_clean.
+
+Mesmas decisoes metodologicas ja confirmadas:
+  - Hiperparametros de IF/AE REUSADOS do split original (results/*.jsonl),
+    nao recalibrados por fold (custo computacional).
+  - Threshold sempre derivado da pseudo-validacao do fold (nunca do
+    teste); score unificado normalizado com escala fixada na validacao.
+  - n_splits=10, exceto fakedata_real_experiment (so 75 registros/25
+    anomalias no total, 10 folds deixaria ~2-3 anomalias por fold;
+    usa-se n_splits=5 la, documentado como limitacao de tamanho amostral).
+
+Cada dataset roda F1 por fold (IF, AE, Unificado), depois Wilcoxon +
+bootstrap pareado sobre os folds (Unificado vs IF, Unificado vs AE).
+Resultados por dataset em results/results_kfold_comparacao.jsonl. Ao
+final (com os 4 rodados), `resumo_friedman()` roda o teste de Friedman
+entre os 4 datasets (F1 medio de cada metodo por dataset).
+
+Uso:
+    python experiments/run_kfold_comparacao.py <nome_dataset>
+    python experiments/run_kfold_comparacao.py friedman   # depois dos 4 rodados
+"""
+
+import os
+import sys
+import tempfile
+
+import numpy as np
+from sklearn.preprocessing import StandardScaler
+from scipy.stats import friedmanchisquare
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+from fakenumdetect.preprocessamento.ModuleLoaderADBench import load_adbench
+from fakenumdetect.preprocessamento.ModuleLoaderMacrOData import load_macrodata
+from fakenumdetect.preprocessamento.ModuleLoaderFakeData import load_fakedata
+from fakenumdetect.preprocessamento.ModuleLoaderJarFraud import load_jarfraud
+from fakenumdetect.preprocessamento.ModuleDatasetBundle import generate_kfold_semi_supervised
+from fakenumdetect.ml.ModuleIsolationForest import calibrate_isolation_forest, raw_suspicion_score
+from fakenumdetect.ml.ModuleAutoencoder import calibrate_autoencoder, reconstruction_error, determine_threshold_mad
+from fakenumdetect.estatisticas.ModuleBenford import benford_record_suspicion_score
+from fakenumdetect.avaliacao.ModuleMetricas import evaluate, append_result_to_jsonl
+from fakenumdetect.avaliacao.ModuleComparacaoEstatistica import (
+    bootstrap_paired_values,
+    wilcoxon_paired_datasets,
+)
+from fakenumdetect.pontuacao.ModuleScoreUnificado import (
+    normalize_isolation_forest,
+    normalize_score_sigmoide,
+    calibrar_k_sigmoide,
+    unified_score_average,
+    unified_score_weighted,
+    calibrate_weights,
+    treinar_ensemble_logistico,
+    treinar_ensemble_mlp,
+    aplicar_ensemble,
+)
+
+HERE = os.path.dirname(__file__)
+RESULTS_PATH = os.path.join(HERE, "..", "results", "results_kfold_comparacao.jsonl")
+
+# hiperparametros ja calibrados (results_isolation_forest.jsonl / results_autoencoder.jsonl),
+# reusados em todos os folds de cada dataset
+CONFIGS = {
+    "4_breastw": {
+        "if_params": {"n_estimators": 50, "contamination": 0.01},
+        "ae_param_grid": {"hidden_cap": [8], "dropout": [0.0]},
+        "ae_epochs": 100, "ae_patience": 10,
+        "n_splits": 10,
+    },
+    "AcademicAnomaly": {
+        "if_params": {"n_estimators": 100, "contamination": 0.01},
+        "ae_param_grid": {"hidden_cap": [16], "dropout": [0.0]},
+        "ae_epochs": 100, "ae_patience": 10,
+        "n_splits": 10,
+    },
+    "fakedata_real_experiment": {
+        "if_params": {"n_estimators": 50, "contamination": 0.05},
+        "ae_param_grid": {"hidden_cap": [256], "dropout": [0.1]},
+        "ae_epochs": 100, "ae_patience": 10,
+        "n_splits": 5,  # dataset pequeno (75 registros / 25 anomalias), ver docstring
+    },
+    "jarfraud_full_experiment_clean": {
+        "if_params": {"n_estimators": 500, "contamination": 0.005, "max_samples": 256},
+        "ae_param_grid": {"hidden_cap": [32], "dropout": [0.1], "batch_size": [512]},
+        "ae_epochs": 20, "ae_patience": 5,
+        "n_splits": 10,
+    },
+}
+
+
+def _carregar_bundle(nome_dataset):
+    if nome_dataset == "4_breastw":
+        fixture = os.path.join(HERE, "..", "tests", "fixtures", "4_breastw.npz")
+        return load_adbench(fixture)
+    if nome_dataset == "AcademicAnomaly":
+        fixture = os.path.join(HERE, "..", "tests", "fixtures", "AcademicAnomaly.npz")
+        return load_macrodata(fixture)
+    if nome_dataset == "fakedata_real_experiment":
+        local_path = os.path.join(tempfile.gettempdir(), "fakedata_real_experiment.csv")
+        if not os.path.exists(local_path):
+            raise FileNotFoundError(
+                f"{local_path} nao encontrado, rode antes "
+                "experiments/run_comparacao_estatistica.py fakedata_real_experiment "
+                "pra baixar o CSV, ou baixe manualmente."
+            )
+        return load_fakedata(local_path)
+    if nome_dataset == "jarfraud_full_experiment_clean":
+        local_path = os.path.join(tempfile.gettempdir(), "jarfraud_full_experiment_clean.csv")
+        if not os.path.exists(local_path):
+            raise FileNotFoundError(
+                f"{local_path} nao encontrado, rode antes "
+                "experiments/run_comparacao_estatistica.py jarfraud_full_experiment_clean "
+                "pra baixar e limpar o CSV."
+            )
+        return load_jarfraud(local_path)
+    raise ValueError(f"Dataset desconhecido: {nome_dataset}")
+
+
+def rodar_dataset(nome_dataset):
+    config = CONFIGS[nome_dataset]
+    bundle = _carregar_bundle(nome_dataset)
+    y = bundle.y
+    X = bundle.X
+    n_splits = config["n_splits"]
+
+    print(f"Dataset: {nome_dataset} | X shape: {X.shape} | "
+          f"total anomalias: {(y == 1).sum()}/{len(y)} | n_splits={n_splits}")
+
+    folds = generate_kfold_semi_supervised(y, n_splits=n_splits, random_state=42,
+                                            incluir_calibracao=True)
+    print(f"{len(folds)} folds gerados (com fatia de calibracao).\n")
+
+    f1_if, f1_ae, f1_benford = [], [], []
+    f1_unificado_media, f1_unificado_pond = [], []
+    f1_ensemble_log, f1_ensemble_mlp = [], []
+    pesos_por_fold = []
+
+    for f in folds:
+        fold_num = f["fold"]
+        train_idx, val_idx = f["train_idx"], f["val_idx"]
+        calib_idx, test_idx = f["calibracao_idx"], f["test_idx"]
+
+        X_train, X_val, X_calib, X_test = X[train_idx], X[val_idx], X[calib_idx], X[test_idx]
+        y_calib, y_test = y[calib_idx], y[test_idx]
+
+        scaler = StandardScaler()
+        X_train_s = scaler.fit_transform(X_train)
+        X_val_s = scaler.transform(X_val)
+        X_calib_s = scaler.transform(X_calib)
+        X_test_s = scaler.transform(X_test)
+
+        # --- Isolation Forest ---
+        if_calib_model = calibrate_isolation_forest(X_train, X_val, param_grid={
+            k: [v] for k, v in config["if_params"].items()
+        })
+        if_model = if_calib_model["model"]
+        if_val_scores = raw_suspicion_score(if_model, X_val)
+        if_threshold = float(np.percentile(if_val_scores, 95))
+        if_test_scores = raw_suspicion_score(if_model, X_test)
+        m_if = evaluate(y_test, if_test_scores, threshold=if_threshold)
+
+        # --- Autoencoder ---
+        ae_calib_model = calibrate_autoencoder(
+            X_train_s, X_val_s, param_grid=config["ae_param_grid"],
+            epochs=config["ae_epochs"], patience=config["ae_patience"],
+        )
+        ae_model = ae_calib_model["model"]
+        ae_threshold = determine_threshold_mad(ae_model, X_val_s, k=3.0)
+        ae_test_errors = reconstruction_error(ae_model, X_test_s)
+        m_ae = evaluate(y_test, ae_test_errors, threshold=ae_threshold)
+
+        # --- Benford (score por registro, isolado) ---
+        benford_val_scores = benford_record_suspicion_score(X_val)
+        benford_threshold = float(np.percentile(benford_val_scores, 95))
+        benford_test_scores = benford_record_suspicion_score(X_test)
+        m_benford = evaluate(y_test, benford_test_scores, threshold=benford_threshold)
+
+        f1_if.append(m_if["f1"])
+        f1_ae.append(m_ae["f1"])
+        f1_benford.append(m_benford["f1"])
+
+        # ------------------------------------------------------------
+        # Score Unificado - ModuleScoreUnificado
+        # ------------------------------------------------------------
+        ae_train_errors = reconstruction_error(ae_model, X_train_s)
+        ae_ref = float(ae_train_errors.mean())
+        ae_val_errors = reconstruction_error(ae_model, X_val_s)
+        k_ae = calibrar_k_sigmoide(ae_val_errors, score_ref=ae_ref)
+
+        benford_train_scores = benford_record_suspicion_score(X_train)
+        benford_ref = float(benford_train_scores.mean())
+        k_benford = calibrar_k_sigmoide(benford_val_scores, score_ref=benford_ref)
+
+        def _normalizar(X_alvo, if_raw, ae_raw, benford_raw):
+            return {
+                "isolation_forest": normalize_isolation_forest(if_raw),
+                "autoencoder": normalize_score_sigmoide(ae_raw, ae_ref, k_ae),
+                "benford": normalize_score_sigmoide(benford_raw, benford_ref, k_benford),
+            }
+
+        norm_val = _normalizar(X_val, if_val_scores, ae_val_errors, benford_val_scores)
+        norm_calib = _normalizar(
+            X_calib, raw_suspicion_score(if_model, X_calib),
+            reconstruction_error(ae_model, X_calib_s),
+            benford_record_suspicion_score(X_calib),
+        )
+        norm_test = _normalizar(X_test, if_test_scores, ae_test_errors, benford_test_scores)
+
+        ordem = ["isolation_forest", "autoencoder", "benford"]
+
+        # --- Unificado: media simples ---
+        media_val = unified_score_average([norm_val[m] for m in ordem])
+        media_threshold = float(np.percentile(media_val, 95))
+        media_test = unified_score_average([norm_test[m] for m in ordem])
+        m_uni_media = evaluate(y_test, media_test, threshold=media_threshold)
+        f1_unificado_media.append(m_uni_media["f1"])
+
+        # --- Unificado: media ponderada (pesos calibrados na fatia de calibracao) ---
+        pesos_info = calibrate_weights(norm_calib, y_calib, l2_lambda=0.1)
+        pesos = [pesos_info["pesos"][m] for m in ordem]
+        pond_val = unified_score_weighted([norm_val[m] for m in ordem], weights=pesos)
+        pond_threshold = float(np.percentile(pond_val, 95))
+        pond_test = unified_score_weighted([norm_test[m] for m in ordem], weights=pesos)
+        m_uni_pond = evaluate(y_test, pond_test, threshold=pond_threshold)
+        f1_unificado_pond.append(m_uni_pond["f1"])
+        pesos_por_fold.append(pesos_info["pesos"])
+
+        # --- Ensemble supervisionado (regressao logistica e MLP) --
+        modelo_log = treinar_ensemble_logistico(norm_calib, y_calib, l2_lambda=0.1)
+        log_val = aplicar_ensemble(modelo_log, norm_val)
+        log_threshold = float(np.percentile(log_val, 95))
+        log_test = aplicar_ensemble(modelo_log, norm_test)
+        m_ensemble_log = evaluate(y_test, log_test, threshold=log_threshold)
+        f1_ensemble_log.append(m_ensemble_log["f1"])
+
+        modelo_mlp = treinar_ensemble_mlp(norm_calib, y_calib, hidden_layer_sizes=(4,), alpha=0.1)
+        mlp_val = aplicar_ensemble(modelo_mlp, norm_val)
+        mlp_threshold = float(np.percentile(mlp_val, 95))
+        mlp_test = aplicar_ensemble(modelo_mlp, norm_test)
+        m_ensemble_mlp = evaluate(y_test, mlp_test, threshold=mlp_threshold)
+        f1_ensemble_mlp.append(m_ensemble_mlp["f1"])
+
+        print(f"Fold {fold_num}: n_test={f['n_test']} (anomalias={f['n_anomalias_test']}) | "
+              f"n_calib={f['n_calibracao']} (anomalias={f['n_anomalias_calibracao']}) | "
+              f"F1 IF={m_if['f1']:.4f} AE={m_ae['f1']:.4f} Benford={m_benford['f1']:.4f} | "
+              f"Unif.media={m_uni_media['f1']:.4f} Unif.pond={m_uni_pond['f1']:.4f} | "
+              f"Ens.log={m_ensemble_log['f1']:.4f} Ens.mlp={m_ensemble_mlp['f1']:.4f} | "
+              f"pesos={ {k: round(v, 3) for k, v in pesos_info['pesos'].items()} }")
+
+        append_result_to_jsonl(RESULTS_PATH, {
+            "tipo": "fold_individual",
+            "dataset": nome_dataset,
+            "fold": fold_num,
+            "n_test": f["n_test"],
+            "n_anomalias_test": f["n_anomalias_test"],
+            "n_calibracao": f["n_calibracao"],
+            "n_anomalias_calibracao": f["n_anomalias_calibracao"],
+            "f1_isolation_forest": m_if["f1"],
+            "f1_autoencoder": m_ae["f1"],
+            "f1_benford": m_benford["f1"],
+            "f1_unificado_media": m_uni_media["f1"],
+            "f1_unificado_ponderado": m_uni_pond["f1"],
+            "f1_ensemble_logistico": m_ensemble_log["f1"],
+            "f1_ensemble_mlp": m_ensemble_mlp["f1"],
+            "pr_auc_isolation_forest": m_if["pr_auc"],
+            "pr_auc_autoencoder": m_ae["pr_auc"],
+            "pr_auc_benford": m_benford["pr_auc"],
+            "pr_auc_unificado_media": m_uni_media["pr_auc"],
+            "pr_auc_unificado_ponderado": m_uni_pond["pr_auc"],
+            "pr_auc_ensemble_logistico": m_ensemble_log["pr_auc"],
+            "pr_auc_ensemble_mlp": m_ensemble_mlp["pr_auc"],
+            "pesos_calibrados": pesos_info["pesos"],
+            "coeficientes_brutos": pesos_info["coeficientes_brutos"],
+        })
+
+    print(f"\n{'=' * 70}\n{nome_dataset}: F1 medio +/- desvio padrao entre os {n_splits} folds\n{'=' * 70}")
+    print(f"Isolation Forest:      {np.mean(f1_if):.4f} +/- {np.std(f1_if):.4f}")
+    print(f"Autoencoder:           {np.mean(f1_ae):.4f} +/- {np.std(f1_ae):.4f}")
+    print(f"Benford:               {np.mean(f1_benford):.4f} +/- {np.std(f1_benford):.4f}")
+    print(f"Unificado (media):     {np.mean(f1_unificado_media):.4f} +/- {np.std(f1_unificado_media):.4f}")
+    print(f"Unificado (ponderado): {np.mean(f1_unificado_pond):.4f} +/- {np.std(f1_unificado_pond):.4f}")
+    print(f"Ensemble (logistico):  {np.mean(f1_ensemble_log):.4f} +/- {np.std(f1_ensemble_log):.4f}")
+    print(f"Ensemble (MLP):        {np.mean(f1_ensemble_mlp):.4f} +/- {np.std(f1_ensemble_mlp):.4f}")
+    pesos_medios = {m: float(np.mean([p[m] for p in pesos_por_fold])) for m in ordem}
+    print(f"Pesos medios calibrados entre os folds: {pesos_medios}")
+
+    for nome_unificado, valores_unificado in [
+        ("unificado_media", f1_unificado_media),
+        ("unificado_ponderado", f1_unificado_pond),
+    ]:
+        for nome_a, valores_a in [("isolation_forest", f1_if), ("autoencoder", f1_ae), ("benford", f1_benford)]:
+            print(f"\n--- {nome_unificado} vs {nome_a} (F1, {n_splits} folds) ---")
+            wilc = wilcoxon_paired_datasets(valores_a, valores_unificado,
+                                             dataset_names=[f"fold_{f['fold']}" for f in folds])
+            boot = bootstrap_paired_values(valores_a, valores_unificado, n_bootstrap=10000, random_state=42)
+
+            print(f"Wilcoxon: W={wilc['statistic']:.4f} | p={wilc['p_valor']:.4f} | "
+                  f"efeito(rank-biserial)={wilc['effect_size_rank_biserial']:+.4f}")
+            print(f"Bootstrap sobre os folds: dif_media({nome_unificado}-{nome_a})={boot['diff_medio']:+.4f} "
+                  f"[IC 95%: {boot['ci_low']:+.4f}, {boot['ci_high']:+.4f}] | p={boot['p_valor']:.4f}")
+
+            append_result_to_jsonl(RESULTS_PATH, {
+                "tipo": "comparacao_cv",
+                "dataset": nome_dataset,
+                "metodo_a": nome_a,
+                "metodo_b": nome_unificado,
+                "metrica": "f1",
+                "n_folds": n_splits,
+                "wilcoxon": wilc,
+                "bootstrap_sobre_folds": boot,
+            })
+
+    # --- Comparacao central: ponderado vs ensemble supervisionado ---
+    for nome_ens, valores_ens in [("ensemble_logistico", f1_ensemble_log), ("ensemble_mlp", f1_ensemble_mlp)]:
+        print(f"\n--- unificado_ponderado vs {nome_ens} (F1, {n_splits} folds) ---")
+        wilc = wilcoxon_paired_datasets(valores_ens, f1_unificado_pond,
+                                         dataset_names=[f"fold_{f['fold']}" for f in folds])
+        boot = bootstrap_paired_values(valores_ens, f1_unificado_pond, n_bootstrap=10000, random_state=42)
+        print(f"Wilcoxon: W={wilc['statistic']:.4f} | p={wilc['p_valor']:.4f} | "
+              f"efeito(rank-biserial)={wilc['effect_size_rank_biserial']:+.4f}")
+        print(f"Bootstrap sobre os folds: dif_media(unificado_ponderado-{nome_ens})={boot['diff_medio']:+.4f} "
+              f"[IC 95%: {boot['ci_low']:+.4f}, {boot['ci_high']:+.4f}] | p={boot['p_valor']:.4f}")
+
+        append_result_to_jsonl(RESULTS_PATH, {
+            "tipo": "comparacao_cv",
+            "dataset": nome_dataset,
+            "metodo_a": nome_ens,
+            "metodo_b": "unificado_ponderado",
+            "metrica": "f1",
+            "n_folds": n_splits,
+            "wilcoxon": wilc,
+            "bootstrap_sobre_folds": boot,
+        })
+
+    print(f"\nResultados salvos em {RESULTS_PATH}")
+    return {
+        "f1_if_medio": float(np.mean(f1_if)),
+        "f1_ae_medio": float(np.mean(f1_ae)),
+        "f1_benford_medio": float(np.mean(f1_benford)),
+        "f1_unificado_media_medio": float(np.mean(f1_unificado_media)),
+        "f1_unificado_ponderado_medio": float(np.mean(f1_unificado_pond)),
+        "f1_ensemble_logistico_medio": float(np.mean(f1_ensemble_log)),
+        "f1_ensemble_mlp_medio": float(np.mean(f1_ensemble_mlp)),
+        "pesos_medios": pesos_medios,
+    }
+
+
+def resumo_friedman():
+    """Le todos os resultados de fold_individual ja salvos e roda Friedman
+    entre os 4 datasets, usando o F1 MEDIO de cada metodo por dataset
+    como a unidade pareada (5 metodos x 4 datasets)."""
+    import json
+
+    por_dataset = {}
+    with open(RESULTS_PATH) as f:
+        for linha in f:
+            d = json.loads(linha)
+            if d.get("tipo") != "fold_individual":
+                continue
+            nome = d["dataset"]
+            por_dataset.setdefault(nome, {"if": [], "ae": [], "benford": [], "media": [], "pond": []})
+            por_dataset[nome]["if"].append(d["f1_isolation_forest"])
+            por_dataset[nome]["ae"].append(d["f1_autoencoder"])
+            por_dataset[nome]["benford"].append(d["f1_benford"])
+            por_dataset[nome]["media"].append(d["f1_unificado_media"])
+            por_dataset[nome]["pond"].append(d["f1_unificado_ponderado"])
+
+    nomes = list(CONFIGS.keys())
+    faltando = [n for n in nomes if n not in por_dataset]
+    if faltando:
+        raise ValueError(f"Faltam resultados para: {faltando}. Rode cada dataset antes.")
+
+    medias_if = [float(np.mean(por_dataset[n]["if"])) for n in nomes]
+    medias_ae = [float(np.mean(por_dataset[n]["ae"])) for n in nomes]
+    medias_benford = [float(np.mean(por_dataset[n]["benford"])) for n in nomes]
+    medias_uni_media = [float(np.mean(por_dataset[n]["media"])) for n in nomes]
+    medias_uni_pond = [float(np.mean(por_dataset[n]["pond"])) for n in nomes]
+
+    print(f"\n{'=' * 70}\nFriedman entre os {len(nomes)} datasets (F1 medio de cada metodo)\n{'=' * 70}")
+    for n, a, b, c, d_, e in zip(nomes, medias_if, medias_ae, medias_benford, medias_uni_media, medias_uni_pond):
+        print(f"  {n}: IF={a:.4f} | AE={b:.4f} | Benford={c:.4f} | Unif.media={d_:.4f} | Unif.pond={e:.4f}")
+
+    stat, p = friedmanchisquare(medias_if, medias_ae, medias_benford, medias_uni_media, medias_uni_pond)
+    print(f"\nFriedman: estatistica={stat:.4f} | p-valor={p:.4f} | n_datasets={len(nomes)}")
+    print("AVISO: com apenas 4 datasets, o Friedman (assim como o Wilcoxon) tem poder "
+          "estatistico muito limitado, ler como tendencia/tamanho de efeito, nao "
+          "como evidencia forte de significancia.")
+
+    resultado = {
+        "tipo": "friedman_entre_datasets",
+        "datasets": nomes,
+        "f1_medio_isolation_forest": medias_if,
+        "f1_medio_autoencoder": medias_ae,
+        "f1_medio_benford": medias_benford,
+        "f1_medio_unificado_media": medias_uni_media,
+        "f1_medio_unificado_ponderado": medias_uni_pond,
+        "statistic": float(stat),
+        "p_valor": float(p),
+    }
+    append_result_to_jsonl(RESULTS_PATH, resultado)
+    return resultado
+
+
+if __name__ == "__main__":
+    if len(sys.argv) < 2:
+        print(__doc__)
+        sys.exit(1)
+    arg = sys.argv[1]
+    if arg == "friedman":
+        resumo_friedman()
+    else:
+        rodar_dataset(arg)

@@ -12,7 +12,8 @@ EXPERIMENTS = [
     "./experiments/run_isolation_forest_jarfraud.py",
     "./experiments/run_isolation_forest_macrodata.py",
     # "./experiments/run_comparacao_estatistica.py",
-    "./experiments/run_kfold_breastw_etapa1.py"
+    "./experiments/run_kfold_breastw_etapa1.py",
+    "./experiments/run_kfold_comparacao.py"
 ]
 
 def run_script(script_path):
