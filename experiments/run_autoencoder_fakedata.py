@@ -62,6 +62,7 @@ def main():
         X_train_sub, X_pseudo_val,
         param_grid={"hidden_cap": [64, 128, 256], "dropout": [0.1, 0.2]},
         epochs=100, patience=10,
+        sparsity_lambda=0.03,  # Sparse AE, lambda de results_esparsidade_autoencoder.jsonl
     )
     print(f"Melhores hiperparametros: {calib['params']}")
     model = calib["model"]

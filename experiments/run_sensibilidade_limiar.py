@@ -47,6 +47,7 @@ from fakenumdetect.pontuacao.ModuleScoreUnificado import (
 from run_sensibilidade_pesos import (
     CONFIGS,
     DATASETS_SEM_VAL_PROPRIA,
+    pesos_calibrados_medios,
     _carregar_bundle,
 )
 from fakenumdetect.preprocessamento.ModuleDatasetBundle import split_train_for_pseudo_validation
@@ -86,6 +87,7 @@ def rodar_dataset(nome_dataset):
     ae_calib = calibrate_autoencoder(
         X_train_s, X_val_s, param_grid=config["ae_param_grid"],
         epochs=config["ae_epochs"], patience=config["ae_patience"],
+        sparsity_lambda=config["ae_sparsity_lambda"],
     )
     ae_model = ae_calib["model"]
 
@@ -105,7 +107,7 @@ def rodar_dataset(nome_dataset):
     k_benford = calibrar_k_sigmoide(benford_val_scores, score_ref=benford_ref)
     benford_test_n = normalize_score_sigmoide(benford_test_scores, benford_ref, k_benford)
 
-    pc = config["pesos_calibrados_medios"]
+    pc = pesos_calibrados_medios(nome_dataset)
     pesos = [pc["isolation_forest"], pc["autoencoder"], pc["benford"]]
     score_ponderado_test = unified_score_weighted([if_test_n, ae_test_n, benford_test_n], weights=pesos)
 

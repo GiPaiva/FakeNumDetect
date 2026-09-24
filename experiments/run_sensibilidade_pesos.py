@@ -61,27 +61,47 @@ CONFIGS = {
         "if_params": {"n_estimators": 50, "contamination": 0.01},
         "ae_param_grid": {"hidden_cap": [8], "dropout": [0.0]},
         "ae_epochs": 100, "ae_patience": 10,
-        "pesos_calibrados_medios": {"isolation_forest": 0.515, "autoencoder": 0.307, "benford": 0.179},
+        "ae_sparsity_lambda": 0.01,  # Sparse AE, lambda de results_esparsidade_autoencoder.jsonl
     },
     "AcademicAnomaly": {
         "if_params": {"n_estimators": 100, "contamination": 0.01},
         "ae_param_grid": {"hidden_cap": [16], "dropout": [0.0]},
         "ae_epochs": 100, "ae_patience": 10,
-        "pesos_calibrados_medios": {"isolation_forest": 0.427, "autoencoder": 0.418, "benford": 0.155},
+        "ae_sparsity_lambda": 0.03,  # Sparse AE, lambda de results_esparsidade_autoencoder.jsonl
     },
     "fakedata_real_experiment": {
         "if_params": {"n_estimators": 50, "contamination": 0.05},
         "ae_param_grid": {"hidden_cap": [256], "dropout": [0.1]},
         "ae_epochs": 100, "ae_patience": 10,
-        "pesos_calibrados_medios": {"isolation_forest": 0.174, "autoencoder": 0.597, "benford": 0.229},
+        "ae_sparsity_lambda": 0.03,  # Sparse AE, lambda de results_esparsidade_autoencoder.jsonl
     },
     "jarfraud_full_experiment_clean": {
         "if_params": {"n_estimators": 500, "contamination": 0.005, "max_samples": 256},
         "ae_param_grid": {"hidden_cap": [32], "dropout": [0.1], "batch_size": [512]},
         "ae_epochs": 20, "ae_patience": 5,
-        "pesos_calibrados_medios": {"isolation_forest": 0.983, "autoencoder": 0.0, "benford": 0.017},
+        "ae_sparsity_lambda": 0.03,  # Sparse AE, lambda de results_esparsidade_autoencoder.jsonl
     },
 }
+
+
+KFOLD_RESULTS_PATH = os.path.join(HERE, "..", "results", "results_kfold_comparacao.jsonl")
+
+
+def pesos_calibrados_medios(nome_dataset):
+    """Media dos pesos calibrados entre os folds do k-fold, lida de
+    results_kfold_comparacao.jsonl (antes eram numeros fixos copiados
+    no codigo, o que ja tinha gerado divergencia com o k-fold). Exige
+    que run_kfold_comparacao.py tenha sido rodado antes para o dataset."""
+    import json
+    pesos = []
+    with open(KFOLD_RESULTS_PATH, encoding="utf-8") as f:
+        for linha in f:
+            d = json.loads(linha)
+            if d.get("tipo") == "fold_individual" and d["dataset"] == nome_dataset:
+                pesos.append(d["pesos_calibrados"])
+    if not pesos:
+        raise ValueError(f"Sem folds de {nome_dataset} em {KFOLD_RESULTS_PATH}; rode o k-fold antes.")
+    return {m: float(np.mean([p[m] for p in pesos])) for m in pesos[0]}
 
 
 # datasets sem validacao propria, usar pseudo-validacao fatiada do treino
@@ -144,6 +164,7 @@ def rodar_dataset(nome_dataset, passo=0.1):
     ae_calib = calibrate_autoencoder(
         X_train_s, X_val_s, param_grid=config["ae_param_grid"],
         epochs=config["ae_epochs"], patience=config["ae_patience"],
+        sparsity_lambda=config["ae_sparsity_lambda"],
     )
     ae_model = ae_calib["model"]
 
@@ -198,7 +219,7 @@ def rodar_dataset(nome_dataset, passo=0.1):
     test_igual = unified_score_weighted([if_test_n, ae_test_n, benford_test_n], weights=pesos_iguais)
     m_igual = evaluate(bundle.y_test, test_igual, threshold=thr_igual)
 
-    pc = config["pesos_calibrados_medios"]
+    pc = pesos_calibrados_medios(nome_dataset)
     pesos_calib = [pc["isolation_forest"], pc["autoencoder"], pc["benford"]]
     val_calib = unified_score_weighted([if_val_n, ae_val_n, benford_val_n], weights=pesos_calib)
     thr_calib = float(np.percentile(val_calib, 95))

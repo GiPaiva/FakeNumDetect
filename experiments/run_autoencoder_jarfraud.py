@@ -62,6 +62,7 @@ def main():
         X_train, X_val,
         param_grid={"hidden_cap": [32, 64], "dropout": [0.1], "batch_size": [512]},
         epochs=20, patience=5,  # dataset grande (~75k amostras),reduzido por restricao de tempo/CPU
+        sparsity_lambda=0.03,  # Sparse AE, lambda de results_esparsidade_autoencoder.jsonl
     )
     print(f"Melhores hiperparametros: {calib['params']}")
     model = calib["model"]

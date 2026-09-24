@@ -70,24 +70,28 @@ CONFIGS = {
         "if_params": {"n_estimators": 50, "contamination": 0.01},
         "ae_param_grid": {"hidden_cap": [8], "dropout": [0.0]},
         "ae_epochs": 100, "ae_patience": 10,
+        "ae_sparsity_lambda": 0.01,  # Sparse AE, lambda de results_esparsidade_autoencoder.jsonl
         "n_splits": 10,
     },
     "AcademicAnomaly": {
         "if_params": {"n_estimators": 100, "contamination": 0.01},
         "ae_param_grid": {"hidden_cap": [16], "dropout": [0.0]},
         "ae_epochs": 100, "ae_patience": 10,
+        "ae_sparsity_lambda": 0.03,  # Sparse AE, lambda de results_esparsidade_autoencoder.jsonl
         "n_splits": 10,
     },
     "fakedata_real_experiment": {
         "if_params": {"n_estimators": 50, "contamination": 0.05},
         "ae_param_grid": {"hidden_cap": [256], "dropout": [0.1]},
         "ae_epochs": 100, "ae_patience": 10,
+        "ae_sparsity_lambda": 0.03,  # Sparse AE, lambda de results_esparsidade_autoencoder.jsonl
         "n_splits": 5,  # dataset pequeno (75 registros / 25 anomalias), ver docstring
     },
     "jarfraud_full_experiment_clean": {
         "if_params": {"n_estimators": 500, "contamination": 0.005, "max_samples": 256},
         "ae_param_grid": {"hidden_cap": [32], "dropout": [0.1], "batch_size": [512]},
         "ae_epochs": 20, "ae_patience": 5,
+        "ae_sparsity_lambda": 0.03,  # Sparse AE, lambda de results_esparsidade_autoencoder.jsonl
         "n_splits": 10,
     },
 }
@@ -168,6 +172,7 @@ def rodar_dataset(nome_dataset):
         ae_calib_model = calibrate_autoencoder(
             X_train_s, X_val_s, param_grid=config["ae_param_grid"],
             epochs=config["ae_epochs"], patience=config["ae_patience"],
+            sparsity_lambda=config["ae_sparsity_lambda"],
         )
         ae_model = ae_calib_model["model"]
         ae_threshold = determine_threshold_mad(ae_model, X_val_s, k=3.0)
