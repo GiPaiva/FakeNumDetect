@@ -51,6 +51,20 @@ def test_extract_second_digit_basic():
     assert list(digits) == [2, 5, 0]
 
 
+def test_extract_second_digit_descarta_menores_que_10():
+    # 5 nao tem 2o digito; antes era contado como 0 (mantissa "5000...")
+    digits = extract_second_digit([5, 9.99, 0.45, 0, None, 10, -57, 500])
+    assert list(digits) == [0, 7, 0]
+
+
+def test_analyze_second_digit_dados_reais_jarfraud():
+    dados = np.load("tests/fixtures/jarfraud_colunas_amostra.npz")
+    vendas = dados["X"][:, list(dados["feature_names"]).index("sale")]
+    r = analyze_second_digit(vendas)
+    assert r["n"] == int(np.sum(np.abs(vendas) >= 10))
+    assert r["n"] > 0
+
+
 # ---------------------------------------------------------------------------
 # Analise (dados conformes: distribuicao log-uniforme, gera Benford)
 # ---------------------------------------------------------------------------
@@ -122,3 +136,42 @@ def test_benford_record_suspicion_score_no_warnings_on_all_invalid_row():
         X = np.array([[0, 0], [100, 200]])
         scores = benford_record_suspicion_score(X)
     assert scores[0] == 0.0
+
+
+# ---------------------------------------------------------------------------
+# Faixas de conformidade do MAD (Nigrini, 2012). As do 2o digito tambem sao
+# a base do limite de MAD da Terminacao em ModuleAnaliseColunas.
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("mad, esperado", [
+    (0.0059, "close conformity"), (0.006, "acceptable conformity"),
+    (0.0119, "acceptable conformity"), (0.012, "marginally acceptable conformity"),
+    (0.0149, "marginally acceptable conformity"), (0.015, "nonconformity"),
+])
+def test_faixas_mad_primeiro_digito(mad, esperado):
+    from fakenumdetect.estatisticas.ModuleBenford import classify_mad_first_digit
+    assert classify_mad_first_digit(mad) == esperado
+
+
+@pytest.mark.parametrize("mad, esperado", [
+    (0.0079, "close conformity"), (0.008, "acceptable conformity"),
+    (0.0099, "acceptable conformity"), (0.010, "marginally acceptable conformity"),
+    (0.0119, "marginally acceptable conformity"), (0.012, "nonconformity"),
+])
+def test_faixas_mad_segundo_digito(mad, esperado):
+    from fakenumdetect.estatisticas.ModuleBenford import classify_mad_second_digit
+    assert classify_mad_second_digit(mad) == esperado
+
+
+def test_limiares_de_mad_da_analise_por_coluna_batem_com_nigrini():
+    # os limites usados na decisao por coluna sao o inicio de "nonconformity"
+    from fakenumdetect.estatisticas.ModuleBenford import classify_mad_first_digit, classify_mad_second_digit
+    from fakenumdetect.estatisticas.ModuleAnaliseColunas import LIMIAR_MAD
+    assert classify_mad_first_digit(LIMIAR_MAD["benford"]) == "nonconformity"
+    assert classify_mad_first_digit(LIMIAR_MAD["benford"] - 1e-9) != "nonconformity"
+    assert classify_mad_second_digit(LIMIAR_MAD["terminacao"]) == "nonconformity"
+    assert classify_mad_second_digit(LIMIAR_MAD["terminacao"] - 1e-9) != "nonconformity"
+
+
+def test_extract_primeiro_digito_ignora_none_e_zero():
+    assert extract_first_digit([None, 0, 123, -0.045]).tolist() == [1, 4]

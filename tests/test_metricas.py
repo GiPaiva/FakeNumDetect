@@ -81,3 +81,25 @@ def test_evaluate_end_to_end_with_real_data_and_isolation_forest():
     assert result["f1"] > 0.8
     assert result["pr_auc"] > 0.9
     assert result["threshold_source"] == "fornecido"
+
+def test_append_result_to_jsonl_acumula_linhas(tmp_path):
+    # funcao que grava TODOS os resultados dos experimentos: cria a pasta,
+    # acrescenta (nunca sobrescreve), preserva acentos e poe timestamp
+    import json
+    from fakenumdetect.avaliacao.ModuleMetricas import append_result_to_jsonl
+    caminho = tmp_path / "sub" / "resultados.jsonl"
+    append_result_to_jsonl(str(caminho), {"dataset": "breastw", "f1": 0.9})
+    append_result_to_jsonl(str(caminho), {"dataset": "fabricação", "timestamp": "fixo"})
+    linhas = caminho.read_text(encoding="utf-8").splitlines()
+    assert len(linhas) == 2
+    r1, r2 = json.loads(linhas[0]), json.loads(linhas[1])
+    assert r1["f1"] == 0.9 and "timestamp" in r1
+    assert r2["timestamp"] == "fixo"  # nao sobrescreve timestamp informado
+    assert "fabricação" in linhas[1]  # ensure_ascii=False
+
+
+def test_append_result_to_jsonl_nao_altera_o_dict_original(tmp_path):
+    from fakenumdetect.avaliacao.ModuleMetricas import append_result_to_jsonl
+    registro = {"a": 1}
+    append_result_to_jsonl(str(tmp_path / "r.jsonl"), registro)
+    assert registro == {"a": 1}

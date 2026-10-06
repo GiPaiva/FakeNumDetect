@@ -23,6 +23,7 @@ entre os 4 datasets (F1 medio de cada metodo por dataset).
 Uso:
     python experiments/run_kfold_comparacao.py <nome_dataset>
     python experiments/run_kfold_comparacao.py friedman   # depois dos 4 rodados
+    python experiments/run_kfold_comparacao.py correcao   # BH/Bonferroni nas comparacoes, depois dos 4 rodados
 """
 
 import os
@@ -125,9 +126,13 @@ def _carregar_bundle(nome_dataset):
     raise ValueError(f"Dataset desconhecido: {nome_dataset}")
 
 
-def rodar_dataset(nome_dataset):
-    config = CONFIGS[nome_dataset]
-    bundle = _carregar_bundle(nome_dataset)
+def rodar_dataset(nome_dataset, config=None, bundle=None, results_path=RESULTS_PATH):
+    """Validacao cruzada de um dataset. `config`, `bundle` e `results_path`
+    permitem reutilizar o mesmo protocolo em um dataset fora dos 4 do
+    estudo principal (ex.: run_seguro_shu2012.py), sem entrar no Friedman
+    nem na correcao multipla, que leem apenas RESULTS_PATH."""
+    config = config or CONFIGS[nome_dataset]
+    bundle = bundle if bundle is not None else _carregar_bundle(nome_dataset)
     y = bundle.y
     X = bundle.X
     n_splits = config["n_splits"]
@@ -257,7 +262,7 @@ def rodar_dataset(nome_dataset):
               f"Ens.log={m_ensemble_log['f1']:.4f} Ens.mlp={m_ensemble_mlp['f1']:.4f} | "
               f"pesos={ {k: round(v, 3) for k, v in pesos_info['pesos'].items()} }")
 
-        append_result_to_jsonl(RESULTS_PATH, {
+        append_result_to_jsonl(results_path, {
             "tipo": "fold_individual",
             "dataset": nome_dataset,
             "fold": fold_num,
@@ -309,7 +314,7 @@ def rodar_dataset(nome_dataset):
             print(f"Bootstrap sobre os folds: dif_media({nome_unificado}-{nome_a})={boot['diff_medio']:+.4f} "
                   f"[IC 95%: {boot['ci_low']:+.4f}, {boot['ci_high']:+.4f}] | p={boot['p_valor']:.4f}")
 
-            append_result_to_jsonl(RESULTS_PATH, {
+            append_result_to_jsonl(results_path, {
                 "tipo": "comparacao_cv",
                 "dataset": nome_dataset,
                 "metodo_a": nome_a,
@@ -331,7 +336,7 @@ def rodar_dataset(nome_dataset):
         print(f"Bootstrap sobre os folds: dif_media(unificado_ponderado-{nome_ens})={boot['diff_medio']:+.4f} "
               f"[IC 95%: {boot['ci_low']:+.4f}, {boot['ci_high']:+.4f}] | p={boot['p_valor']:.4f}")
 
-        append_result_to_jsonl(RESULTS_PATH, {
+        append_result_to_jsonl(results_path, {
             "tipo": "comparacao_cv",
             "dataset": nome_dataset,
             "metodo_a": nome_ens,
@@ -342,7 +347,7 @@ def rodar_dataset(nome_dataset):
             "bootstrap_sobre_folds": boot,
         })
 
-    print(f"\nResultados salvos em {RESULTS_PATH}")
+    print(f"\nResultados salvos em {results_path}")
     return {
         "f1_if_medio": float(np.mean(f1_if)),
         "f1_ae_medio": float(np.mean(f1_ae)),
@@ -411,6 +416,55 @@ def resumo_friedman():
     return resultado
 
 
+def resumo_correcao_multipla():
+    """Correcao para multiplas comparacoes (TCC1, validade de conclusao)
+    sobre TODAS as linhas comparacao_cv ja salvas (4 datasets x 8
+    comparacoes). Familia = o experimento inteiro, a escolha mais
+    conservadora, porque as conclusoes do TCC atravessam os datasets.
+    Wilcoxon e bootstrap sao corrigidos separadamente (sao dois testes da
+    mesma hipotese, nao hipoteses diferentes). BH e a decisao principal;
+    Bonferroni fica como referencia. Se um dataset foi rodado mais de uma
+    vez, vale a ultima execucao de cada comparacao."""
+    import json
+    from fakenumdetect.avaliacao.ModuleCorrecaoMultipla import corrigir_pvalores
+
+    ultimas = {}
+    with open(RESULTS_PATH, encoding="utf-8") as f:
+        for linha in f:
+            d = json.loads(linha)
+            if d.get("tipo") == "comparacao_cv":
+                ultimas[(d["dataset"], d["metodo_a"], d["metodo_b"])] = d
+    faltando = [n for n in CONFIGS if n not in {k[0] for k in ultimas}]
+    if faltando:
+        raise ValueError(f"Faltam resultados para: {faltando}. Rode cada dataset antes.")
+
+    chaves = list(ultimas)
+    comparacoes = [{"dataset": k[0], "metodo_a": k[1], "metodo_b": k[2]} for k in chaves]
+    resumo_testes = {}
+    for teste in ("wilcoxon", "bootstrap_sobre_folds"):
+        p = [ultimas[k][teste]["p_valor"] for k in chaves]
+        bh, bonf = corrigir_pvalores(p, metodo="bh"), corrigir_pvalores(p, metodo="bonferroni")
+        for c, pv, pb, rb, pf, rf in zip(comparacoes, p, bh["p_ajustado"], bh["rejeitado"],
+                                         bonf["p_ajustado"], bonf["rejeitado"]):
+            c[teste] = {"p_valor": float(pv), "p_bh": float(pb), "rejeitado_bh": bool(rb),
+                        "p_bonferroni": float(pf), "rejeitado_bonferroni": bool(rf)}
+        resumo_testes[teste] = {"sem_correcao": int(sum(x < 0.05 for x in p)),
+                                "bh": int(sum(bh["rejeitado"])), "bonferroni": int(sum(bonf["rejeitado"]))}
+
+    print(f"\n{'=' * 70}\nCorrecao para multiplas comparacoes ({len(chaves)} comparacoes, alpha=0,05)\n{'=' * 70}")
+    for teste, r in resumo_testes.items():
+        print(f"  {teste}: significativas sem correcao={r['sem_correcao']} | BH={r['bh']} | Bonferroni={r['bonferroni']}")
+    for c in comparacoes:
+        w, b = c["wilcoxon"], c["bootstrap_sobre_folds"]
+        print(f"  {c['dataset'][:16]:16s} {c['metodo_b']:20s} x {c['metodo_a']:18s} "
+              f"W p={w['p_valor']:.4f} BH={w['p_bh']:.4f} | boot p={b['p_valor']:.4f} BH={b['p_bh']:.4f}")
+
+    resultado = {"tipo": "correcao_multipla_cv", "alpha": 0.05, "familia": "todas as comparacoes_cv",
+                 "n_comparacoes": len(chaves), "resumo": resumo_testes, "comparacoes": comparacoes}
+    append_result_to_jsonl(RESULTS_PATH, resultado)
+    return resultado
+
+
 if __name__ == "__main__":
     if len(sys.argv) < 2:
         print(__doc__)
@@ -418,5 +472,7 @@ if __name__ == "__main__":
     arg = sys.argv[1]
     if arg == "friedman":
         resumo_friedman()
+    elif arg == "correcao":
+        resumo_correcao_multipla()
     else:
         rodar_dataset(arg)

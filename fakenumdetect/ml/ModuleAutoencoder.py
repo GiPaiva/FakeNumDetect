@@ -317,6 +317,7 @@ def calibrate_autoencoder(X_train, X_val, param_grid: dict = None, epochs: int =
         result = train_autoencoder(
             model, X_train, X_val, epochs=epochs, patience=patience,
             lr=params.get("lr", 1e-3), batch_size=params.get("batch_size", 32),
+            weight_decay=params.get("weight_decay", 1e-5),
             random_state=random_state, sparsity_lambda=sparsity_lambda,
         )
         if result["best_val_loss"] < best_val_loss:
@@ -373,3 +374,106 @@ def choose_sparsity_lambda(X_train, X_val, params: dict,
     limite = curva[0]["val_loss"] * (1.0 + tolerancia)  # curva[0] e lambda=0
     aceitos = [c["sparsity_lambda"] for c in curva if c["val_loss"] <= limite]
     return {"sparsity_lambda": max(aceitos), "curva": curva, "tolerancia": tolerancia}
+
+
+# ---------------------------------------------------------------------------
+# Ensemble de autoencoders (mitigacao (iii) da contaminacao, TCC1)
+# ---------------------------------------------------------------------------
+
+def treinar_ensemble_autoencoders(X_train, X_val, param_grid: dict = None, n_modelos: int = 5,
+                                  fracao: float = 0.5, epochs: int = 100, patience: int = 10,
+                                  sparsity_lambda: float = DEFAULT_SPARSITY_LAMBDA,
+                                  k_mad: float = 3.0, random_state: int = 42) -> dict:
+    """Treina `n_modelos` autoencoders, cada um num subconjunto aleatorio
+    (sem reposicao, `fracao` do treino) diferente, para a votacao
+    majoritaria prevista no TCC1 como mitigacao da contaminacao do treino.
+
+    Cada modelo passa pelo mesmo `calibrate_autoencoder` do AE unico e
+    recebe o proprio limiar (mediana + k_mad * MAD do erro na validacao,
+    que e a mesma para todos). A validacao inteira e usada por todos.
+
+    Retorna dict com 'modelos', 'limiares', 'indices' (linhas do treino
+    usadas por cada modelo), 'n_modelos' e 'fracao'.
+    """
+    if n_modelos < 1:
+        raise ValueError("n_modelos deve ser >= 1.")
+    if not 0 < fracao <= 1:
+        raise ValueError("fracao deve estar em (0, 1].")
+    X_train = np.asarray(X_train)
+    n_sub = int(round(fracao * len(X_train)))
+    if n_sub < 2:
+        raise ValueError("O subconjunto de cada modelo teria menos de 2 registros.")
+
+    rng = np.random.default_rng(random_state)
+    modelos, limiares, indices = [], [], []
+    for i in range(n_modelos):
+        idx = np.sort(rng.choice(len(X_train), size=n_sub, replace=False))
+        modelo = calibrate_autoencoder(X_train[idx], X_val, param_grid=param_grid, epochs=epochs,
+                                       patience=patience, random_state=random_state + i,
+                                       sparsity_lambda=sparsity_lambda)["model"]
+        modelos.append(modelo)
+        limiares.append(determine_threshold_mad(modelo, X_val, k=k_mad))
+        indices.append(idx)
+    return {"modelos": modelos, "limiares": limiares, "indices": indices,
+            "n_modelos": n_modelos, "fracao": fracao}
+
+
+def treinar_autoencoder_aparado(X_train, X_val, param_grid: dict = None, epochs: int = 100,
+                                patience: int = 10, sparsity_lambda: float = DEFAULT_SPARSITY_LAMBDA,
+                                k_mad: float = 3.0, max_rodadas: int = 5, random_state: int = 42) -> dict:
+    """Aparamento iterativo do treino, mitigacao da contaminacao do treino
+    por anomalias desconhecidas.
+
+    A cada rodada: treina com `calibrate_autoencoder` nos registros
+    mantidos, calcula o erro de reconstrucao NESSES registros de treino e
+    remove os que passam de mediana + k_mad * MAD desses erros (a mesma
+    regra de `determine_threshold_mad`). Para quando nenhum registro e
+    removido ('estavel') ou quando `max_rodadas` treinos foram feitos
+    ('max_rodadas'); o maximo existe so para garantir o fim. O modelo
+    devolvido e o do ultimo treino. Usa o erro do treino, e nao o da
+    validacao, porque na pratica nada garante que a validacao esteja limpa;
+    a validacao segue usada so no early stopping e no limiar final, que
+    fica a cargo de quem chama.
+
+    Retorna dict com 'model', 'mantidos' (indices do treino usados no
+    ultimo treino), 'removidos_por_rodada', 'rodadas' (treinos feitos) e
+    'parada'.
+    """
+    if max_rodadas < 1:
+        raise ValueError("max_rodadas deve ser >= 1.")
+    X_train = np.asarray(X_train)
+    mantidos = np.arange(len(X_train))
+    removidos_por_rodada = []
+    for rodada in range(1, max_rodadas + 1):
+        modelo = calibrate_autoencoder(X_train[mantidos], X_val, param_grid=param_grid, epochs=epochs,
+                                       patience=patience, random_state=random_state,
+                                       sparsity_lambda=sparsity_lambda)["model"]
+        if rodada == max_rodadas:
+            parada = "max_rodadas"
+            break
+        limiar = determine_threshold_mad(modelo, X_train[mantidos], k=k_mad)
+        fora = reconstruction_error(modelo, X_train[mantidos]) > limiar
+        if not fora.any() or fora.sum() > len(mantidos) - 2:  # o segundo caso so com MAD degenerado
+            parada = "estavel"
+            break
+        removidos_por_rodada.append(int(fora.sum()))
+        mantidos = mantidos[~fora]
+    return {"model": modelo, "mantidos": mantidos, "removidos_por_rodada": removidos_por_rodada,
+            "rodadas": rodada, "parada": parada}
+
+
+def pontuar_ensemble_autoencoders(ensemble: dict, X) -> dict:
+    """Aplica o ensemble de `treinar_ensemble_autoencoders` a X.
+
+    Retorna:
+      - 'votos': quantos modelos sinalizaram cada registro (erro >= limiar);
+      - 'sinalizado': votacao majoritaria (votos > n_modelos / 2);
+      - 'score': media, entre os modelos, de erro / limiar do modelo.
+        Continuo, para o PR-AUC (os votos so tem n_modelos + 1 valores).
+        Acima de 1 significa, em media, acima do limiar.
+    """
+    razoes = np.array([reconstruction_error(m, X) / max(l, 1e-12)  # limiar 0 so em validacao degenerada
+                       for m, l in zip(ensemble["modelos"], ensemble["limiares"])])
+    votos = (razoes >= 1.0).sum(axis=0)
+    return {"votos": votos, "sinalizado": votos > ensemble["n_modelos"] / 2,
+            "score": razoes.mean(axis=0)}

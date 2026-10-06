@@ -72,20 +72,19 @@ def extract_first_digit(data: Iterable[float]) -> np.ndarray:
 def extract_second_digit(data: Iterable[float]) -> np.ndarray:
     """Extrai o segundo digito significativo (0-9) de cada numero.
 
-    Numeros sem um segundo digito significativo (zero, ou apos remover o
-    primeiro digito nao sobra nada) sao descartados.
+    Somente valores com |x| >= 10 sao considerados, como em Nigrini (2012).
+    Abaixo disso a mantissa em notacao cientifica e completada com zeros
+    (ex.: 5 -> "5000..."), e o numero 5 seria contado como 2o digito 0.
+    Zeros, None e valores com |x| < 10 sao descartados.
     """
     digits = []
     for x in data:
         if x is None:
             continue
         x = abs(float(x))
-        if x == 0:
+        if x < 10:
             continue
-        mantissa = _significant_digit_string(x)
-        if len(mantissa) < 2:
-            continue
-        digits.append(int(mantissa[1]))
+        digits.append(int(_significant_digit_string(x)[1]))
     return np.array(digits)
 
 
