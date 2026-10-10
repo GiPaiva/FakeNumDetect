@@ -16,10 +16,12 @@ Projeto de Trabalho de Conclusão de Curso (TCC2, SENAC). O TCC1 definiu a propo
 | Machine Learning: Isolation Forest e Sparse Autoencoder | ✅ implementados, calibrados e avaliados em 4 datasets reais |
 | Score de suspeição unificado por registro (0 a 100, pesos calibrados por regressão logística L2) | ✅ implementado (combina Isolation Forest, Sparse Autoencoder e Benford) |
 | Análise por coluna com correção de múltiplas comparações (Bonferroni e Benjamini-Hochberg) | ✅ implementada |
+| Consistência do arredondamento entre colunas comparáveis (`comparar_arredondamento`) | ✅ implementada; indica que colunas não combinam, mas não qual delas é a fabricada |
 | Avaliação: métricas, validação cruzada, Wilcoxon, bootstrap, Friedman | ✅ implementada |
 | Relatório em HTML com gráficos (registros e colunas) | ✅ implementado; o PDF é gerado pelo "Imprimir > Salvar como PDF" do navegador |
-| API única no estilo scikit-learn (`fit`/`detect`/`report`) | ❌ não implementada; hoje cada módulo é usado pelas suas próprias funções |
-| Publicação no PyPI | ❌ não iniciada |
+| API única no estilo scikit-learn (`fit`/`detect`/`report`, classe `FakeNumDetect`) | ✅ implementada; encadeia os módulos no mesmo caminho da validação cruzada |
+| Empacotamento e integração contínua (`pyproject.toml`, GitHub Actions em Python 3.10 e 3.13, cobertura mínima de 90%) | ✅ configurados; pacote validado com `twine check` e testado instalado fora do repositório |
+| Publicação no PyPI | ⏳ pacote pronto; falta o envio pela conta da autora |
 
 ## Como a biblioteca analisa os dados
 
@@ -41,16 +43,26 @@ FakeNumDetect/
 │   ├── pontuacao/            # score de suspeição unificado e ensembles
 │   ├── avaliacao/            # métricas, comparação estatística, correção de múltiplas comparações
 │   ├── relatorio/            # geração do relatório em HTML
-│   ├── scoring/              # pacote vazio legado (substituído por pontuacao/)
-│   └── report/               # pacote vazio legado (substituído por relatorio/)
+│   └── api/                  # classe FakeNumDetect (fit, detect, report)
 ├── tests/                    # testes automatizados (pytest), com dados reais em tests/fixtures/
 ├── experiments/              # scripts que reproduzem os experimentos do TCC2
+├── exemplos/                 # notebook de uso (Google Colab ou Jupyter)
 ├── results/                  # resultados dos experimentos (.jsonl)
 ├── requirements.txt
 └── README.md
 ```
 
 As pastas `datasets/` e `models/` existem localmente e ficam fora do Git.
+
+## Instalação
+
+Requer Python 3.10 ou superior (desenvolvido com 3.13).
+
+Depois da publicação no PyPI:
+
+```bash
+pip install fakenumdetect
+```
 
 ## Instalação (ambiente de desenvolvimento)
 
@@ -70,9 +82,42 @@ Para rodar os testes:
 python -m pytest -q
 ```
 
+Para medir a cobertura de testes da biblioteca (linhas e ramos):
+
+```bash
+python -m pytest -q --cov=fakenumdetect --cov-branch --cov-report=term-missing
+```
+
+Cobertura atual: 96% (265 testes).
+
 ## Exemplos de uso
 
 Os exemplos usam arquivos reais que já estão em `tests/fixtures/`.
+
+### Uso rápido: `fit`, `detect` e `report`
+
+```python
+from fakenumdetect import FakeNumDetect
+from fakenumdetect.preprocessamento.ModuleLoaderADBench import load_adbench
+
+bundle = load_adbench("tests/fixtures/4_breastw.npz")
+det = FakeNumDetect().fit(bundle.X_train)   # referência: só registros genuínos
+res = det.detect(bundle.X_test)
+
+print(res.registros.head(3))                # scores 0 a 100 por técnica, score unificado e sinalização
+print(res.registros["sinalizado"].sum(), "de", len(res.registros), "registros sinalizados")   # 227 de 328
+print(res.colunas["colunas_suspeitas"])     # []
+det.report(res, "relatorio.html")
+```
+
+- `fit(X)` recebe dados de referência que você acredita serem **genuínos** (matriz ou `DataFrame`, sem valores ausentes). Ele calibra o Isolation Forest e o Sparse Autoencoder, a normalização de cada técnica e o limiar (percentil 95 do score unificado numa parte da referência separada para validação).
+- Por padrão, as técnicas são combinadas pela **média simples**. Se você tiver dados rotulados (1 = fabricado, com as duas classes), `fit(X, X_cal=..., y_cal=...)` calibra os pesos por regressão logística.
+- `detect(X)` devolve `registros` (um `DataFrame` com o mesmo índice da entrada), `limiar`, `colunas` (análise por coluna) e, com `colunas_comparaveis=[["col_a", "col_b"]]`, `arredondamento` (consistência do arredondamento entre essas colunas).
+- `report(res, caminho)` gera o relatório em HTML.
+
+Para usar no **Google Colab** ou no **Jupyter**, abra o notebook `exemplos/uso_fakenumdetect.ipynb`: ele instala a biblioteca, roda os três passos com um conjunto de dados real que já vem no scikit-learn, mostra o relatório dentro do notebook e traz uma seção para enviar o seu próprio CSV.
+
+Cuidados, vindos dos experimentos: a referência precisa ser genuína (registros fabricados no treino prejudicam muito o autoencoder); o limiar do percentil 95 sinaliza, por construção, cerca de 5% dos registros genuínos; e os testes de dígitos indicam desvio de uma distribuição de referência, não fabricação.
 
 ### Teste de Benford em uma coluna
 
@@ -114,7 +159,7 @@ modelo = calibrate_isolation_forest(bundle.X_train, bundle.X_val)["model"]
 scores = raw_suspicion_score(modelo, bundle.X_test)   # quanto maior, mais suspeito
 ```
 
-O fluxo completo do score unificado (normalização de cada técnica para 0 a 100, calibração de pesos e limiar) está em `experiments/run_kfold_comparacao.py`.
+O fluxo completo do score unificado (normalização de cada técnica para 0 a 100, calibração de pesos e limiar) é o que a classe `FakeNumDetect` faz; a versão usada na validação cruzada está em `experiments/run_kfold_comparacao.py`.
 
 ### Relatório em HTML
 
@@ -144,6 +189,9 @@ O relatório é salvo em `results/relatorios/`.
 | `AcademicAnomaly` | macrOData | `tests/fixtures/AcademicAnomaly.npz` |
 | FakeData | Bradshaw e Payne (2021), GitHub MSBradshaw/FakeData | baixado para a pasta temporária do sistema |
 | JarFraud | Bao et al. (2020), GitHub JarFraud/FraudDetection | baixado para a pasta temporária do sistema |
+| Seguro (Shu et al., 2012) | Data Colada #98, ResearchBox #336 (CC BY 4.0) | `datasets/seguro_shu2012/` (amostra de 400 linhas em `tests/fixtures/shu2012_amostra.xlsx`) |
+
+O dataset do seguro é o único com **fabricação real e verdade conhecida por coluna**: o artigo foi retratado em 2021, e o Data Colada mostrou quais valores foram fabricados (a fonte do Excel separa os registros originais das cópias). Ele é uma validação à parte e não entra no Friedman nem na correção múltipla do estudo principal. Baixe `DrivingdataAll with font.xlsx` de https://researchbox.org/336 para `datasets/seguro_shu2012/`.
 
 FakeData e JarFraud são baixados das fontes oficiais com:
 
@@ -158,10 +206,11 @@ Os scripts gravam resultados em `results/*.jsonl` **acrescentando linhas**. Para
 
 1. Divisão única: `run_isolation_forest_<dataset>.py` e `run_autoencoder_<dataset>.py`
 2. Escolha da esparsidade do autoencoder: `run_escolha_esparsidade.py <dataset>`
-3. Validação cruzada: `run_kfold_comparacao.py <dataset>` para os 4 datasets e depois `run_kfold_comparacao.py friedman`
-4. Sensibilidade (usam os pesos do passo 3): `run_sensibilidade_pesos.py <dataset>` e `run_sensibilidade_limiar.py <dataset>`
-5. Análise por coluna: `run_analise_colunas.py descritivo` e `run_analise_colunas.py injecao`
+3. Validação cruzada: `run_kfold_comparacao.py <dataset>` para os 4 datasets e depois `run_kfold_comparacao.py friedman` e `run_kfold_comparacao.py correcao` (Benjamini-Hochberg e Bonferroni sobre as 32 comparações)
+4. Sensibilidade (usam os pesos do passo 3): `run_sensibilidade_pesos.py <dataset>` e `run_sensibilidade_limiar.py <dataset>`; sensibilidade do autoencoder à contaminação do treino: `run_sensibilidade_contaminacao_ae.py <dataset>` e, em seguida, as estratégias de mitigação: `run_mitigacao_contaminacao_ae.py <dataset>` (só `4_breastw` e `AcademicAnomaly`)
+5. Análise por coluna: `run_analise_colunas.py descritivo` e `run_analise_colunas.py injecao`; checagem do artefato de precisão do FakeData: `run_artefato_precisao_fakedata.py`
 6. Relatório de exemplo (usa os pesos do passo 3): `run_relatorio_exemplo.py <dataset>`
+7. Validação com fabricação real (seguro): `run_seguro_shu2012.py colunas` e `run_seguro_shu2012.py registro`; consistência do arredondamento: `run_consistencia_arredondamento.py seguro`, `alarme_falso` e `poder`
 
 Os nomes de dataset aceitos são `4_breastw`, `AcademicAnomaly`, `fakedata_real_experiment` e `jarfraud_full_experiment_clean`.
 
@@ -177,9 +226,12 @@ A discussão completa, com tabelas e limitações, está no texto do TCC2.
 ## Limitações conhecidas
 
 - A análise foi validada em 4 datasets; em nenhum deles há rótulo de fabricação por coluna, então a análise por coluna foi validada com fabricação simulada sobre dados reais.
+- No arquivo do FakeData, as amostras reais têm 2 casas decimais e as fabricadas têm precisão cheia, o que por si só separa as classes. Isolation Forest e Autoencoder não dependem disso (o F1 não muda com os fabricados arredondados), mas o artefato impede validar a análise por coluna com esses rótulos.
+- Na única validação com fabricação real e verdade conhecida por coluna (dados do seguro de Shu et al., 2012), os testes de dígitos sinalizaram todas as colunas genuínas e só 5 das 12 fabricadas: os dados genuínos têm arredondamento humano, e os fabricados, gerados por computador, têm dígitos uniformes. No nível de registro, nenhuma técnica distinguiu as cópias (PR-AUC igual ao do acaso). Os testes detectam desvio de uma distribuição de referência, o que não é o mesmo que detectar fabricação. O teste de consistência do arredondamento entre colunas, criado a partir desse caso (e por isso validado em outros dados: alarme falso de 2,3%), pega esse tipo de inconsistência, mas não diz qual coluna é a fabricada e não vê nada quando todas foram fabricadas do mesmo jeito.
 - Fabricações pequenas (poucos por cento dos valores de uma coluna) são difíceis de detectar pelos testes de dígitos.
 - Uma coluna inteiramente inventada com valores uniformes pode ser declarada "não aplicável" para Benford e escapar da análise por coluna.
 - Os hiperparâmetros dos modelos foram calibrados uma vez e reutilizados em todos os folds da validação cruzada.
+- O autoencoder pode ser muito sensível a registros fabricados que entrem no treino: no AcademicAnomaly, 5% de contaminação derrubou o F1 em 36,5%. As mitigações previstas no TCC1 (mais regularização e ensemble de autoencoders por votação majoritária, disponível em `treinar_ensemble_autoencoders`) foram testadas e não resolveram o problema: nenhuma superou o autoencoder original com o treino contaminado. O aparamento iterativo do treino (`treinar_autoencoder_aparado`, fora do TCC1) foi o melhor com 5% de contaminação (F1 0,453 contra 0,392), mas também ficou longe do critério, porque remove cerca de 9% do treino mesmo quando ele está limpo e custa desempenho no caso sem contaminação (F1 0,617 para 0,491).
 
 ## Autora
 

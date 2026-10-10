@@ -98,3 +98,23 @@ def test_validacao_de_entrada(tmp_path):
         gerar_relatorio_html(c, scores_registros=[10, 20])
     with pytest.raises(ValueError):
         gerar_relatorio_html(c, scores_registros=[10, 20], limiar_registros=15, ids_registros=["a"])
+
+
+def test_nao_troca_o_backend_do_matplotlib(tmp_path, scores_breastw):
+    # num notebook, trocar o backend global faria os graficos da usuaria
+    # pararem de aparecer; o modulo nao pode fazer isso nem ao ser importado
+    import importlib
+
+    import matplotlib
+
+    import fakenumdetect.relatorio.ModuleRelatorio as modulo
+
+    anterior = matplotlib.get_backend()
+    matplotlib.use("svg")
+    try:
+        importlib.reload(modulo)
+        scores, limiar = scores_breastw
+        modulo.gerar_relatorio_html(str(tmp_path / "r.html"), scores_registros=scores, limiar_registros=limiar)
+        assert matplotlib.get_backend() == "svg"
+    finally:
+        matplotlib.use(anterior)

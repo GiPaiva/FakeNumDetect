@@ -36,9 +36,10 @@ from collections import Counter
 from datetime import datetime
 from typing import Optional, Sequence
 
-import matplotlib
-matplotlib.use("Agg")  # gera imagens sem abrir janela
-import matplotlib.pyplot as plt
+# Figure direto (sem pyplot): gera as imagens sem abrir janela e sem trocar
+# o backend global do matplotlib, o que afetaria os graficos de quem usa a
+# biblioteca num notebook.
+from matplotlib.figure import Figure
 import numpy as np
 from jinja2 import Environment
 
@@ -54,12 +55,12 @@ COR_ESPERADO = "#e07b00"
 def _figura_para_base64(fig) -> str:
     buf = io.BytesIO()
     fig.savefig(buf, format="png", dpi=110, bbox_inches="tight")
-    plt.close(fig)
     return base64.b64encode(buf.getvalue()).decode("ascii")
 
 
 def _grafico_scores(scores: np.ndarray, limiar: float) -> str:
-    fig, ax = plt.subplots(figsize=(7, 3))
+    fig = Figure(figsize=(7, 3))
+    ax = fig.subplots()
     ax.hist(scores, bins=np.linspace(0, 100, 41), color=COR_OBSERVADO)
     ax.axvline(limiar, color=COR_ESPERADO, linewidth=2, label=f"limiar = {limiar:.1f}")
     ax.set_xlabel("score de suspeição (0 a 100)")
@@ -72,7 +73,8 @@ def _grafico_scores(scores: np.ndarray, limiar: float) -> str:
 
 def _grafico_benford(nome: str, probs_observadas: Sequence[float]) -> str:
     digitos = np.arange(1, 10)
-    fig, ax = plt.subplots(figsize=(4.2, 2.6))
+    fig = Figure(figsize=(4.2, 2.6))
+    ax = fig.subplots()
     ax.bar(digitos - 0.2, probs_observadas, width=0.4, color=COR_OBSERVADO, label="observado")
     ax.bar(digitos + 0.2, benford_first_digit_probs(), width=0.4, color=COR_ESPERADO, label="esperado (Benford)")
     ax.set_xticks(digitos)
