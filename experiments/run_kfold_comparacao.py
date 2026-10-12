@@ -20,10 +20,20 @@ Resultados por dataset em results/results_kfold_comparacao.jsonl. Ao
 final (com os 4 rodados), `resumo_friedman()` roda o teste de Friedman
 entre os 4 datasets (F1 medio de cada metodo por dataset).
 
+Analise adicional (regra de aplicabilidade por registro do TCC1, ver
+aplicabilidade_por_registro): mesmos folds, sementes e hiperparametros,
+mas cada fold decide, a partir do proprio treino, quais tecnicas entram
+no score unificado; o Benford usa so as colunas aplicaveis. As tecnicas
+individuais nao mudam. Resultados em results_aplicabilidade_registro.jsonl;
+`resumo_aplicabilidade()` compara, fold a fold, o score unificado com e
+sem a regra (Wilcoxon e bootstrap, BH sobre as 8 comparacoes).
+
 Uso:
     python experiments/run_kfold_comparacao.py <nome_dataset>
     python experiments/run_kfold_comparacao.py friedman   # depois dos 4 rodados
     python experiments/run_kfold_comparacao.py correcao   # BH/Bonferroni nas comparacoes, depois dos 4 rodados
+    python experiments/run_kfold_comparacao.py aplicabilidade <nome_dataset>
+    python experiments/run_kfold_comparacao.py resumo_aplicabilidade   # depois dos 4 rodados com a regra
 """
 
 import os
@@ -50,6 +60,7 @@ from fakenumdetect.avaliacao.ModuleComparacaoEstatistica import (
     wilcoxon_paired_datasets,
 )
 from fakenumdetect.pontuacao.ModuleScoreUnificado import (
+    aplicabilidade_por_registro,
     normalize_isolation_forest,
     normalize_score_sigmoide,
     calibrar_k_sigmoide,
@@ -63,6 +74,7 @@ from fakenumdetect.pontuacao.ModuleScoreUnificado import (
 
 HERE = os.path.dirname(__file__)
 RESULTS_PATH = os.path.join(HERE, "..", "results", "results_kfold_comparacao.jsonl")
+APLICABILIDADE_PATH = os.path.join(HERE, "..", "results", "results_aplicabilidade_registro.jsonl")
 
 # hiperparametros ja calibrados (results_isolation_forest.jsonl / results_autoencoder.jsonl),
 # reusados em todos os folds de cada dataset
@@ -126,11 +138,15 @@ def _carregar_bundle(nome_dataset):
     raise ValueError(f"Dataset desconhecido: {nome_dataset}")
 
 
-def rodar_dataset(nome_dataset, config=None, bundle=None, results_path=RESULTS_PATH):
+def rodar_dataset(nome_dataset, config=None, bundle=None, results_path=RESULTS_PATH, aplicabilidade=False):
     """Validacao cruzada de um dataset. `config`, `bundle` e `results_path`
     permitem reutilizar o mesmo protocolo em um dataset fora dos 4 do
     estudo principal (ex.: run_seguro_shu2012.py), sem entrar no Friedman
-    nem na correcao multipla, que leem apenas RESULTS_PATH."""
+    nem na correcao multipla, que leem apenas RESULTS_PATH.
+    `aplicabilidade=True`: o score unificado (media, ponderado e ensembles)
+    so usa as tecnicas aplicaveis ao treino do fold, e o Benford so as
+    colunas aplicaveis (aplicabilidade_por_registro). Com False, o calculo
+    e o mesmo de antes."""
     config = config or CONFIGS[nome_dataset]
     bundle = bundle if bundle is not None else _carregar_bundle(nome_dataset)
     y = bundle.y
@@ -156,6 +172,15 @@ def rodar_dataset(nome_dataset, config=None, bundle=None, results_path=RESULTS_P
 
         X_train, X_val, X_calib, X_test = X[train_idx], X[val_idx], X[calib_idx], X[test_idx]
         y_calib, y_test = y[calib_idx], y[test_idx]
+
+        ordem = ["isolation_forest", "autoencoder", "benford"]
+        cols_benford = slice(None)  # todas as colunas (estudo principal)
+        if aplicabilidade:
+            # como na API (FakeNumDetect.fit): a regra olha a referencia inteira,
+            # treino + validacao, antes da separacao da validacao
+            ap = aplicabilidade_por_registro(np.vstack([X_train, X_val]))
+            ordem = [m for m in ordem if ap[m]["aplicavel"]]
+            cols_benford = ap["benford"]["colunas"]
 
         scaler = StandardScaler()
         X_train_s = scaler.fit_transform(X_train)
@@ -202,26 +227,31 @@ def rodar_dataset(nome_dataset, config=None, bundle=None, results_path=RESULTS_P
         ae_val_errors = reconstruction_error(ae_model, X_val_s)
         k_ae = calibrar_k_sigmoide(ae_val_errors, score_ref=ae_ref)
 
-        benford_train_scores = benford_record_suspicion_score(X_train)
-        benford_ref = float(benford_train_scores.mean())
-        k_benford = calibrar_k_sigmoide(benford_val_scores, score_ref=benford_ref)
+        # Benford do score unificado: so nas colunas aplicaveis quando a regra
+        # esta ligada; sem ela, X[:, slice(None)] e a matriz inteira (igual a antes)
+        def _benford_unif(X_alvo):
+            return benford_record_suspicion_score(X_alvo[:, cols_benford]) if "benford" in ordem else None
+
+        benford_val_unif = _benford_unif(X_val)
+        if "benford" in ordem:
+            benford_ref = float(_benford_unif(X_train).mean())
+            k_benford = calibrar_k_sigmoide(benford_val_unif, score_ref=benford_ref)
 
         def _normalizar(X_alvo, if_raw, ae_raw, benford_raw):
-            return {
-                "isolation_forest": normalize_isolation_forest(if_raw),
-                "autoencoder": normalize_score_sigmoide(ae_raw, ae_ref, k_ae),
-                "benford": normalize_score_sigmoide(benford_raw, benford_ref, k_benford),
+            norm = {
+                "isolation_forest": lambda: normalize_isolation_forest(if_raw),
+                "autoencoder": lambda: normalize_score_sigmoide(ae_raw, ae_ref, k_ae),
+                "benford": lambda: normalize_score_sigmoide(benford_raw, benford_ref, k_benford),
             }
+            return {m: norm[m]() for m in ordem}
 
-        norm_val = _normalizar(X_val, if_val_scores, ae_val_errors, benford_val_scores)
+        norm_val = _normalizar(X_val, if_val_scores, ae_val_errors, benford_val_unif)
         norm_calib = _normalizar(
             X_calib, raw_suspicion_score(if_model, X_calib),
             reconstruction_error(ae_model, X_calib_s),
-            benford_record_suspicion_score(X_calib),
+            _benford_unif(X_calib),
         )
-        norm_test = _normalizar(X_test, if_test_scores, ae_test_errors, benford_test_scores)
-
-        ordem = ["isolation_forest", "autoencoder", "benford"]
+        norm_test = _normalizar(X_test, if_test_scores, ae_test_errors, _benford_unif(X_test))
 
         # --- Unificado: media simples ---
         media_val = unified_score_average([norm_val[m] for m in ordem])
@@ -286,6 +316,8 @@ def rodar_dataset(nome_dataset, config=None, bundle=None, results_path=RESULTS_P
             "pr_auc_ensemble_mlp": m_ensemble_mlp["pr_auc"],
             "pesos_calibrados": pesos_info["pesos"],
             "coeficientes_brutos": pesos_info["coeficientes_brutos"],
+            **({"metodos_unificado": ordem,
+                "n_colunas_benford_unificado": len(cols_benford)} if aplicabilidade else {}),
         })
 
     print(f"\n{'=' * 70}\n{nome_dataset}: F1 medio +/- desvio padrao entre os {n_splits} folds\n{'=' * 70}")
@@ -296,7 +328,8 @@ def rodar_dataset(nome_dataset, config=None, bundle=None, results_path=RESULTS_P
     print(f"Unificado (ponderado): {np.mean(f1_unificado_pond):.4f} +/- {np.std(f1_unificado_pond):.4f}")
     print(f"Ensemble (logistico):  {np.mean(f1_ensemble_log):.4f} +/- {np.std(f1_ensemble_log):.4f}")
     print(f"Ensemble (MLP):        {np.mean(f1_ensemble_mlp):.4f} +/- {np.std(f1_ensemble_mlp):.4f}")
-    pesos_medios = {m: float(np.mean([p[m] for p in pesos_por_fold])) for m in ordem}
+    pesos_medios = {m: float(np.mean([p.get(m, 0.0) for p in pesos_por_fold]))
+                    for m in ("isolation_forest", "autoencoder", "benford")}
     print(f"Pesos medios calibrados entre os folds: {pesos_medios}")
 
     for nome_unificado, valores_unificado in [
@@ -465,6 +498,64 @@ def resumo_correcao_multipla():
     return resultado
 
 
+def _folds_por_dataset(caminho):
+    """F1 por fold (ultima execucao de cada fold) de um arquivo de resultados."""
+    import json
+    folds = {}
+    with open(caminho, encoding="utf-8") as f:
+        for linha in f:
+            d = json.loads(linha)
+            if d.get("tipo") == "fold_individual":
+                folds.setdefault(d["dataset"], {})[d["fold"]] = d
+    return folds
+
+
+def resumo_aplicabilidade():
+    """Compara, fold a fold (mesmos folds e sementes), o score unificado
+    com a regra de aplicabilidade (APLICABILIDADE_PATH) e sem ela
+    (RESULTS_PATH, estudo principal), para a media simples e a media
+    ponderada. Familia = 4 datasets x 2 combinacoes; Wilcoxon e bootstrap
+    corrigidos por BH separadamente, como no estudo principal."""
+    from fakenumdetect.avaliacao.ModuleCorrecaoMultipla import corrigir_pvalores
+
+    sem, com = _folds_por_dataset(RESULTS_PATH), _folds_por_dataset(APLICABILIDADE_PATH)
+    faltando = [n for n in CONFIGS if n not in com]
+    if faltando:
+        raise ValueError(f"Faltam resultados com a regra para: {faltando}.")
+    comparacoes = []
+    for nome in CONFIGS:
+        ids = sorted(com[nome])
+        assert ids == sorted(sem[nome]), f"folds diferentes em {nome}"
+        metodos = sorted({tuple(com[nome][i]["metodos_unificado"]) for i in ids})
+        for comb in ("unificado_media", "unificado_ponderado"):
+            a = [sem[nome][i][f"f1_{comb}"] for i in ids]
+            b = [com[nome][i][f"f1_{comb}"] for i in ids]
+            wilc = wilcoxon_paired_datasets(a, b, dataset_names=[f"fold_{i}" for i in ids])
+            boot = bootstrap_paired_values(a, b, n_bootstrap=10000, random_state=42)
+            comparacoes.append({"dataset": nome, "combinacao": comb, "n_folds": len(ids),
+                                "f1_sem_regra": float(np.mean(a)), "f1_com_regra": float(np.mean(b)),
+                                "pr_auc_sem_regra": float(np.mean([sem[nome][i][f"pr_auc_{comb}"] for i in ids])),
+                                "pr_auc_com_regra": float(np.mean([com[nome][i][f"pr_auc_{comb}"] for i in ids])),
+                                "metodos_com_regra": [list(m) for m in metodos],
+                                "wilcoxon": wilc, "bootstrap_sobre_folds": boot})
+    for teste in ("wilcoxon", "bootstrap_sobre_folds"):
+        bh = corrigir_pvalores([c[teste]["p_valor"] for c in comparacoes], metodo="bh")
+        for c, pb, rb in zip(comparacoes, bh["p_ajustado"], bh["rejeitado"]):
+            c[teste]["p_bh"], c[teste]["rejeitado_bh"] = float(pb), bool(rb)
+
+    print(f"\n{'=' * 70}\nScore unificado com x sem a regra de aplicabilidade (F1 medio)\n{'=' * 70}")
+    for c in comparacoes:
+        print(f"  {c['dataset'][:16]:16s} {c['combinacao']:20s} sem={c['f1_sem_regra']:.4f} com={c['f1_com_regra']:.4f} "
+              f"dif={c['bootstrap_sobre_folds']['diff_medio']:+.4f} "
+              f"IC=[{c['bootstrap_sobre_folds']['ci_low']:+.4f}; {c['bootstrap_sobre_folds']['ci_high']:+.4f}] "
+              f"pW_BH={c['wilcoxon']['p_bh']:.4f} pB_BH={c['bootstrap_sobre_folds']['p_bh']:.4f} "
+              f"| tecnicas com a regra: {c['metodos_com_regra']}")
+    resultado = {"tipo": "comparacao_aplicabilidade", "alpha": 0.05, "n_comparacoes": len(comparacoes),
+                 "comparacoes": comparacoes}
+    append_result_to_jsonl(APLICABILIDADE_PATH, resultado)
+    return resultado
+
+
 if __name__ == "__main__":
     if len(sys.argv) < 2:
         print(__doc__)
@@ -474,5 +565,9 @@ if __name__ == "__main__":
         resumo_friedman()
     elif arg == "correcao":
         resumo_correcao_multipla()
+    elif arg == "aplicabilidade":
+        rodar_dataset(sys.argv[2], results_path=APLICABILIDADE_PATH, aplicabilidade=True)
+    elif arg == "resumo_aplicabilidade":
+        resumo_aplicabilidade()
     else:
         rodar_dataset(arg)

@@ -25,7 +25,8 @@ from fakenumdetect.preprocessamento.ModuleLoaderShu2012 import load_shu2012
 FIXTURES = os.path.join(os.path.dirname(__file__), "fixtures")
 # mesma configuracao do breastw nos experimentos, com menos epocas para o teste
 CONFIG = dict(parametros_if={"n_estimators": [50], "contamination": [0.01]},
-              grade_ae={"hidden_cap": [8], "dropout": [0.0]}, sparsity_lambda=0.01, epocas=50, paciencia=5)
+              grade_ae={"hidden_cap": [8], "dropout": [0.0]}, sparsity_lambda=0.01, epocas=50, paciencia=5,
+              regras_aplicabilidade=False)  # padrao: versao do estudo principal (as tres tecnicas sempre)
 
 
 @pytest.fixture(scope="module")
@@ -168,3 +169,59 @@ def test_mensagem_clara_para_colunas_de_texto(breastw):
         FakeNumDetect(**CONFIG).fit(df.to_numpy())
     # o caminho sugerido na mensagem funciona
     FakeNumDetect(**CONFIG).fit(df.set_index("id"))
+
+
+# ---------------------------------------------------------------------------
+# regra de aplicabilidade (opcional): tecnica que nao se aplica sai do score
+# ---------------------------------------------------------------------------
+REGRAS = {**CONFIG, "regras_aplicabilidade": True}
+
+
+def test_regra_tira_benford_do_breastw_com_aviso(breastw):
+    with pytest.warns(UserWarning, match="Benford fora do score"):
+        d = FakeNumDetect(**REGRAS).fit(breastw.X_train)
+    r = d.detect(breastw.X_test)
+    assert d.metodos_ == ["isolation_forest", "autoencoder"]
+    assert "score_benford" not in r.registros.columns
+    np.testing.assert_allclose(r.registros["score_unificado"],
+                               (r.registros["score_isolation_forest"] + r.registros["score_autoencoder"]) / 2)
+    assert r.tecnicas["usadas"] == ["isolation_forest", "autoencoder"]
+    assert "ordens de grandeza" in r.tecnicas["excluidas"]["benford"]
+    assert r.tecnicas["colunas_benford"] == []
+
+
+def test_regra_benford_usa_so_colunas_aplicaveis_jarfraud(tmp_path):
+    d0 = np.load(os.path.join(FIXTURES, "jarfraud_colunas_amostra.npz"))
+    nomes = list(d0["feature_names"])
+    df = pd.DataFrame(d0["X"], columns=nomes)
+    df["nota_1_a_5"] = np.random.default_rng(42).integers(1, 6, len(df)).astype(float)  # coluna sem Benford
+    d = FakeNumDetect(**REGRAS).fit(df.iloc[:2000])
+    r = d.detect(df.iloc[2000:2500])
+    assert r.tecnicas["usadas"] == ["isolation_forest", "autoencoder", "benford"]
+    assert r.tecnicas["colunas_benford"] == nomes          # a coluna de notas ficou de fora
+    esperado = benford_record_suspicion_score(df.iloc[2000:2500][nomes].to_numpy())
+    np.testing.assert_allclose(d._scores_brutos(df.iloc[2000:2500].to_numpy())["benford"], esperado)
+    html = open(d.report(r, str(tmp_path / "r.html")), encoding="utf-8").read()
+    assert "Técnicas usadas no score" in html and "nota_1_a_5" not in html.split("O Benford usou")[1].split("</p>")[0]
+
+
+def test_regra_sem_autoencoder_com_uma_coluna(breastw):
+    d0 = np.load(os.path.join(FIXTURES, "jarfraud_colunas_amostra.npz"))
+    X = d0["X"][:, :1]
+    with pytest.warns(UserWarning, match="Autoencoder fora do score"):
+        d = FakeNumDetect(**REGRAS).fit(X[:2000])
+    assert d.metodos_ == ["isolation_forest", "benford"]
+    assert not hasattr(d, "modelo_ae_")                    # nem chegou a ser treinado
+    r = d.detect(X[2000:2100])
+    assert list(r.registros.columns) == ["score_isolation_forest", "score_benford", "score_unificado", "sinalizado"]
+
+
+def test_relatorio_lista_tecnicas_excluidas(breastw, tmp_path):
+    with pytest.warns(UserWarning):
+        d = FakeNumDetect(**REGRAS).fit(breastw.X_train)
+    html = open(d.report(d.detect(breastw.X_test), str(tmp_path / "r.html")), encoding="utf-8").read()
+    assert "Técnicas excluídas" in html and "Benford: nenhuma coluna" in html
+
+
+def test_regra_desligada_por_padrao():
+    assert FakeNumDetect().regras_aplicabilidade is False

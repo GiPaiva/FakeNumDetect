@@ -47,6 +47,52 @@ from typing import Dict, List, Optional
 
 import numpy as np
 
+from fakenumdetect.estatisticas.ModuleAnaliseColunas import benford_aplicavel
+
+METODOS_REGISTRO = ("isolation_forest", "autoencoder", "benford")
+
+
+# ---------------------------------------------------------------------------
+# Quais tecnicas entram no score por registro (TCC1: "fail-fast with
+# graceful degradation", tecnica nao aplicavel ao dado sai do score)
+# ---------------------------------------------------------------------------
+
+def aplicabilidade_por_registro(X_referencia, min_registros: int = 20, min_valores: int = 100,
+                                min_ordens: float = 2.0) -> dict:
+    """Decide, a partir dos dados de REFERENCIA (sem rotulos), quais
+    tecnicas entram no score por registro, como previsto no TCC1: uma
+    tecnica que nao se aplica ao tipo de dado sai do score, com o motivo.
+
+    Regras (nenhuma nova; as mesmas ja usadas na biblioteca):
+      - Isolation Forest: aplicavel com pelo menos `min_registros` linhas;
+      - Autoencoder: idem e pelo menos 2 colunas (ele aprende comprimindo
+        as colunas umas nas outras; com uma coluna nao ha o que comprimir);
+      - Benford: so nas colunas em que o teste de Benford se aplica
+        (`benford_aplicavel`: pelo menos `min_valores` valores nao nulos
+        cobrindo pelo menos `min_ordens` ordens de grandeza entre P1 e
+        P99, a regra da analise por coluna e do TCC1). O score por
+        registro passa a usar so essas colunas; sem nenhuma, o Benford sai.
+
+    Retorna {metodo: {'aplicavel', 'motivo'}}; o Benford tem tambem
+    'colunas' (indices das colunas usadas).
+    """
+    X = np.asarray(X_referencia, dtype=float)
+    if X.ndim != 2:
+        raise ValueError("X_referencia deve ser uma matriz (registros x colunas).")
+    n, d = X.shape
+    poucos = n < min_registros
+    motivo_poucos = f"menos de {min_registros} registros na referência ({n})" if poucos else ""
+    colunas_b = [j for j in range(d) if benford_aplicavel(X[:, j], min_valores=min_valores,
+                                                          min_ordens=min_ordens)["aplicavel"]]
+    return {
+        "isolation_forest": {"aplicavel": not poucos, "motivo": motivo_poucos},
+        "autoencoder": {"aplicavel": not poucos and d >= 2,
+                        "motivo": motivo_poucos or ("precisa de pelo menos 2 colunas" if d < 2 else "")},
+        "benford": {"aplicavel": bool(colunas_b), "colunas": colunas_b,
+                    "motivo": "" if colunas_b else
+                    f"nenhuma coluna tem {min_valores} valores cobrindo {min_ordens:g} ordens de grandeza"},
+    }
+
 
 # ---------------------------------------------------------------------------
 # Normalizacao por tipo de saida (TCC1, cap. 2, secao 2.3.2.2)

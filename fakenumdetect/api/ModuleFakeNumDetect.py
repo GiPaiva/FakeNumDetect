@@ -11,6 +11,10 @@ mesmo pipeline da validacao cruzada (experiments/run_kfold_comparacao.py).
     det.report(res, "relatorio.html")
 
 fit(X):
+  - com regras_aplicabilidade=True (opcional), decide quais tecnicas
+    entram no score por registro (aplicabilidade_por_registro, regra
+    prevista no TCC1): uma tecnica que nao se aplica ao tipo de dado sai do
+    score, com aviso e motivo; o Benford usa so as colunas aplicaveis;
   - separa 80/20 os dados de referencia em treino e validacao
     (split_train_for_pseudo_validation);
   - Isolation Forest: calibrate_isolation_forest nos dados originais;
@@ -44,6 +48,7 @@ AVISOS (resultados do TCC2, ver README):
     registros genuinos.
 """
 
+import warnings
 from dataclasses import dataclass, field
 from typing import Optional, Sequence
 
@@ -57,6 +62,8 @@ from fakenumdetect.estatisticas.ModuleConsistenciaArredondamento import comparar
 from fakenumdetect.ml.ModuleAutoencoder import calibrate_autoencoder, choose_sparsity_lambda, reconstruction_error
 from fakenumdetect.ml.ModuleIsolationForest import calibrate_isolation_forest, raw_suspicion_score
 from fakenumdetect.pontuacao.ModuleScoreUnificado import (
+    METODOS_REGISTRO,
+    aplicabilidade_por_registro,
     calibrar_k_sigmoide,
     calibrate_weights,
     normalize_isolation_forest,
@@ -67,7 +74,8 @@ from fakenumdetect.pontuacao.ModuleScoreUnificado import (
 from fakenumdetect.preprocessamento.ModuleDatasetBundle import split_train_for_pseudo_validation
 from fakenumdetect.relatorio.ModuleRelatorio import gerar_relatorio_html
 
-METODOS = ("isolation_forest", "autoencoder", "benford")
+METODOS = METODOS_REGISTRO
+NOMES_TECNICAS = {"isolation_forest": "Isolation Forest", "autoencoder": "Autoencoder", "benford": "Benford"}
 MIN_REGISTROS_REFERENCIA = 20
 
 
@@ -76,17 +84,20 @@ class ResultadoDeteccao:
     """Saida de FakeNumDetect.detect.
 
     `registros`: DataFrame com uma linha por registro (mesmo indice da
-    entrada) e as colunas score_isolation_forest, score_autoencoder,
-    score_benford, score_unificado (todas 0-100) e sinalizado.
+    entrada), uma coluna score_<tecnica> por tecnica usada, score_unificado
+    (todas 0-100) e sinalizado.
     `limiar`: limiar do score unificado. `colunas`: saida de
     analisar_colunas. `arredondamento`: uma saida de
     comparar_arredondamento por grupo de colunas comparaveis (ou None).
+    `tecnicas`: 'usadas' (lista), 'excluidas' ({tecnica: motivo}) e
+    'colunas_benford' (colunas usadas pelo Benford por registro).
     """
     registros: pd.DataFrame
     limiar: float
     colunas: dict
     arredondamento: Optional[list] = None
     pesos: dict = field(default_factory=dict)
+    tecnicas: dict = field(default_factory=dict)
 
 
 class FakeNumDetect:
@@ -105,13 +116,21 @@ class FakeNumDetect:
       - `fracao_validacao`: parte da referencia usada como validacao;
       - `percentil_limiar`: percentil do score unificado na validacao
         usado como limiar;
+      - `regras_aplicabilidade`: False (padrao) usa sempre as tres
+        tecnicas, com o Benford em todas as colunas (versao do estudo
+        principal); True tira do score por registro as tecnicas que nao se
+        aplicam ao dado (regra do TCC1). Na validacao cruzada, a regra nao
+        melhorou o score em nenhum dos 4 datasets e piorou a media ponderada
+        no AcademicAnomaly (results_aplicabilidade_registro.jsonl), por isso
+        e opcao, e nao padrao; sem rotulos, ela evita que uma tecnica que nao
+        se aplica dilua as outras na media simples;
       - `random_state`: semente de todas as etapas.
     """
 
     def __init__(self, alpha: float = 0.05, correcao: str = "bh", parametros_if: Optional[dict] = None,
                  grade_ae: Optional[dict] = None, sparsity_lambda: Optional[float] = None,
                  epocas: int = 100, paciencia: int = 10, fracao_validacao: float = 0.2,
-                 percentil_limiar: float = 95, random_state: int = 42):
+                 percentil_limiar: float = 95, regras_aplicabilidade: bool = False, random_state: int = 42):
         self.alpha = alpha
         self.correcao = correcao
         self.parametros_if = parametros_if
@@ -121,6 +140,7 @@ class FakeNumDetect:
         self.paciencia = paciencia
         self.fracao_validacao = fracao_validacao
         self.percentil_limiar = percentil_limiar
+        self.regras_aplicabilidade = regras_aplicabilidade
         self.random_state = random_state
         self.ajustado_ = False
 
@@ -156,19 +176,20 @@ class FakeNumDetect:
         return M, nomes, indice
 
     def _scores_brutos(self, M):
-        return {"isolation_forest": raw_suspicion_score(self.modelo_if_, M),
-                "autoencoder": reconstruction_error(self.modelo_ae_, self.scaler_.transform(M)),
-                "benford": benford_record_suspicion_score(M)}
+        calculo = {"isolation_forest": lambda: raw_suspicion_score(self.modelo_if_, M),
+                   "autoencoder": lambda: reconstruction_error(self.modelo_ae_, self.scaler_.transform(M)),
+                   "benford": lambda: benford_record_suspicion_score(M[:, self.colunas_benford_])}
+        return {m: calculo[m]() for m in self.metodos_}
 
     def _normalizar(self, brutos):
-        return {"isolation_forest": normalize_isolation_forest(brutos["isolation_forest"]),
-                "autoencoder": normalize_score_sigmoide(brutos["autoencoder"], *self.sigmoide_["autoencoder"]),
-                "benford": normalize_score_sigmoide(brutos["benford"], *self.sigmoide_["benford"])}
+        return {m: normalize_isolation_forest(brutos[m]) if m == "isolation_forest"
+                else normalize_score_sigmoide(brutos[m], *self.sigmoide_[m]) for m in brutos}
 
     def _unificar(self, norm):
         if self.pesos_:
-            return unified_score_weighted([norm[m] for m in METODOS], weights=[self.pesos_[m] for m in METODOS])
-        return unified_score_average([norm[m] for m in METODOS])
+            return unified_score_weighted([norm[m] for m in self.metodos_],
+                                          weights=[self.pesos_[m] for m in self.metodos_])
+        return unified_score_average([norm[m] for m in self.metodos_])
 
     # ------------------------------------------------------------------
     # API
@@ -183,6 +204,18 @@ class FakeNumDetect:
         if len(M) < MIN_REGISTROS_REFERENCIA:
             raise ValueError(f"A referencia precisa de pelo menos {MIN_REGISTROS_REFERENCIA} registros.")
 
+        if self.regras_aplicabilidade:
+            self.aplicabilidade_ = aplicabilidade_por_registro(M, min_registros=MIN_REGISTROS_REFERENCIA)
+        else:
+            self.aplicabilidade_ = {m: {"aplicavel": True, "motivo": ""} for m in METODOS}
+            self.aplicabilidade_["benford"]["colunas"] = list(range(M.shape[1]))
+        self.metodos_ = [m for m in METODOS if self.aplicabilidade_[m]["aplicavel"]]
+        self.colunas_benford_ = self.aplicabilidade_["benford"]["colunas"]
+        for m in METODOS:
+            if m not in self.metodos_:
+                warnings.warn(f"{NOMES_TECNICAS[m]} fora do score por registro: {self.aplicabilidade_[m]['motivo']}.",
+                              stacklevel=2)
+
         tr, va = split_train_for_pseudo_validation(len(M), val_fraction=self.fracao_validacao,
                                                    random_state=self.random_state)
         X_tr, X_va = M[tr], M[va]
@@ -190,25 +223,26 @@ class FakeNumDetect:
         self.modelo_if_ = calibrate_isolation_forest(X_tr, X_va, param_grid=self.parametros_if,
                                                      random_state=self.random_state)["model"]
 
-        self.scaler_ = StandardScaler().fit(X_tr)
-        X_tr_s, X_va_s = self.scaler_.transform(X_tr), self.scaler_.transform(X_va)
-        kw = dict(epochs=self.epocas, patience=self.paciencia, random_state=self.random_state)
-        if self.sparsity_lambda is None:
-            arquitetura = calibrate_autoencoder(X_tr_s, X_va_s, param_grid=self.grade_ae, sparsity_lambda=0.0,
-                                                **kw)["params"]
-            arquitetura.pop("sparsity_lambda")
-            self.sparsity_lambda_ = choose_sparsity_lambda(X_tr_s, X_va_s, arquitetura, **kw)["sparsity_lambda"]
-            grade_final = {k: [v] for k, v in arquitetura.items()}
-        else:
-            self.sparsity_lambda_ = float(self.sparsity_lambda)
-            grade_final = self.grade_ae
-        calib = calibrate_autoencoder(X_tr_s, X_va_s, param_grid=grade_final,
-                                      sparsity_lambda=self.sparsity_lambda_, **kw)
-        self.modelo_ae_, self.parametros_ae_ = calib["model"], calib["params"]
+        if "autoencoder" in self.metodos_:
+            self.scaler_ = StandardScaler().fit(X_tr)
+            X_tr_s, X_va_s = self.scaler_.transform(X_tr), self.scaler_.transform(X_va)
+            kw = dict(epochs=self.epocas, patience=self.paciencia, random_state=self.random_state)
+            if self.sparsity_lambda is None:
+                arquitetura = calibrate_autoencoder(X_tr_s, X_va_s, param_grid=self.grade_ae, sparsity_lambda=0.0,
+                                                    **kw)["params"]
+                arquitetura.pop("sparsity_lambda")
+                self.sparsity_lambda_ = choose_sparsity_lambda(X_tr_s, X_va_s, arquitetura, **kw)["sparsity_lambda"]
+                grade_final = {k: [v] for k, v in arquitetura.items()}
+            else:
+                self.sparsity_lambda_ = float(self.sparsity_lambda)
+                grade_final = self.grade_ae
+            calib = calibrate_autoencoder(X_tr_s, X_va_s, param_grid=grade_final,
+                                          sparsity_lambda=self.sparsity_lambda_, **kw)
+            self.modelo_ae_, self.parametros_ae_ = calib["model"], calib["params"]
 
         brutos_tr, brutos_va = self._scores_brutos(X_tr), self._scores_brutos(X_va)
         self.sigmoide_ = {}
-        for m in ("autoencoder", "benford"):
+        for m in (m for m in ("autoencoder", "benford") if m in self.metodos_):
             ref = float(brutos_tr[m].mean())
             self.sigmoide_[m] = (ref, calibrar_k_sigmoide(brutos_va[m], score_ref=ref))
 
@@ -234,7 +268,7 @@ class FakeNumDetect:
         M, nomes, indice = self._matriz(X, ajustando=False)
         norm = self._normalizar(self._scores_brutos(M))
         unificado = self._unificar(norm)
-        registros = pd.DataFrame({f"score_{m}": norm[m] for m in METODOS}, index=indice)
+        registros = pd.DataFrame({f"score_{m}": norm[m] for m in self.metodos_}, index=indice)
         registros["score_unificado"] = unificado
         registros["sinalizado"] = unificado >= self.limiar_
 
@@ -248,9 +282,12 @@ class FakeNumDetect:
                 arredondamento.append(comparar_arredondamento({c: M[:, nomes.index(c)] for c in grupo},
                                                               alpha=self.alpha, correcao=self.correcao))
 
+        tecnicas = {"usadas": list(self.metodos_),
+                    "excluidas": {m: self.aplicabilidade_[m]["motivo"] for m in METODOS if m not in self.metodos_},
+                    "colunas_benford": [nomes[j] for j in self.colunas_benford_] if "benford" in self.metodos_ else []}
         return ResultadoDeteccao(registros=registros, limiar=self.limiar_,
                                  colunas=analisar_colunas(M, nomes, alpha=self.alpha, correcao=self.correcao),
-                                 arredondamento=arredondamento, pesos=dict(self.pesos_))
+                                 arredondamento=arredondamento, pesos=dict(self.pesos_), tecnicas=tecnicas)
 
     def report(self, resultado: ResultadoDeteccao, caminho: str, titulo: str = "Relatório FakeNumDetect",
                descricao_dados: Optional[str] = None) -> str:
@@ -260,4 +297,5 @@ class FakeNumDetect:
                                     scores_registros=resultado.registros["score_unificado"].to_numpy(),
                                     limiar_registros=resultado.limiar,
                                     ids_registros=list(resultado.registros.index),
-                                    analise_colunas=resultado.colunas, descricao_dados=descricao_dados)
+                                    analise_colunas=resultado.colunas, descricao_dados=descricao_dados,
+                                    tecnicas=resultado.tecnicas or None)

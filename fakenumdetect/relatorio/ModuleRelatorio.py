@@ -47,6 +47,7 @@ from fakenumdetect.estatisticas.ModuleBenford import benford_first_digit_probs
 from fakenumdetect.estatisticas.ModuleAnaliseColunas import LIMIAR_MAD
 
 MAX_GRAFICOS_COLUNAS = 6
+NOMES_TECNICAS = {"isolation_forest": "Isolation Forest", "autoencoder": "Autoencoder", "benford": "Benford"}
 MAX_NOMES_NAO_TESTADAS = 30
 COR_OBSERVADO = "#1f4e79"
 COR_ESPERADO = "#e07b00"
@@ -150,6 +151,12 @@ o desvio pode ter causas legítimas, como erros de registro, eventos raros ou ca
 <h2>1. Análise por registro</h2>
 <p>Cada registro recebeu um score de suspeição de 0 a 100, que combina várias técnicas de detecção. Registros com score
 igual ou acima do limiar ({{ registros.limiar }}) foram marcados como suspeitos.</p>
+{% if tecnicas %}
+<p><strong>Técnicas usadas no score:</strong> {{ tecnicas.usadas|join(", ") }}.
+{% if tecnicas.colunas_benford %}O Benford usou só as colunas em que ele se aplica: {{ tecnicas.colunas_benford|join(", ") }}.{% endif %}</p>
+{% if tecnicas.excluidas %}<p><strong>Técnicas excluídas</strong>, porque não se aplicam a este tipo de dado:</p>
+<ul>{% for e in tecnicas.excluidas %}<li>{{ e.nome }}: {{ e.motivo }}</li>{% endfor %}</ul>{% endif %}
+{% endif %}
 <img src="data:image/png;base64,{{ registros.grafico }}" alt="Histograma dos scores de suspeição">
 <h3>Os {{ registros.top|length }} registros com maior score</h3>
 <table>
@@ -211,7 +218,8 @@ cubram várias ordens de grandeza). Nesses casos o teste não é feito, em vez d
 def gerar_relatorio_html(caminho_saida: str, titulo: str = "Relatório FakeNumDetect",
                          scores_registros=None, limiar_registros: Optional[float] = None,
                          ids_registros: Optional[Sequence] = None, analise_colunas: Optional[dict] = None,
-                         top_n: int = 20, descricao_dados: Optional[str] = None) -> str:
+                         top_n: int = 20, descricao_dados: Optional[str] = None,
+                         tecnicas: Optional[dict] = None) -> str:
     """Gera o relatorio HTML autocontido e o grava em `caminho_saida`.
 
     `scores_registros`: score de suspeicao unificado (0-100) de cada
@@ -219,6 +227,8 @@ def gerar_relatorio_html(caminho_saida: str, titulo: str = "Relatório FakeNumDe
     `limiar_registros` (ex.: percentil 95 do score na validacao).
     `ids_registros`: identificadores dos registros (padrao: 0, 1, ...).
     `analise_colunas`: saida de `ModuleAnaliseColunas.analisar_colunas`.
+    `tecnicas`: tecnicas do score por registro, como em
+    ResultadoDeteccao.tecnicas ('usadas', 'excluidas' e 'colunas_benford').
     Pelo menos um dos dois niveis precisa ser informado.
 
     Retorna o caminho do arquivo gerado.
@@ -295,6 +305,12 @@ def gerar_relatorio_html(caminho_saida: str, titulo: str = "Relatório FakeNumDe
     html = Environment(autoescape=True).from_string(TEMPLATE).render(
         titulo=titulo, data=datetime.now().strftime("%d/%m/%Y %H:%M"), descricao_dados=descricao_dados,
         registros=registros, colunas=colunas,
+        tecnicas=None if not (tecnicas and registros) else {
+            "usadas": [NOMES_TECNICAS.get(m, m) for m in tecnicas.get("usadas", [])],
+            "colunas_benford": tecnicas.get("colunas_benford", []),
+            "excluidas": [{"nome": NOMES_TECNICAS.get(m, m), "motivo": motivo}
+                          for m, motivo in tecnicas.get("excluidas", {}).items()],
+        },
     )
     with open(caminho_saida, "w", encoding="utf-8") as f:
         f.write(html)

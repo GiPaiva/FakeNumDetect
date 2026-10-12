@@ -321,3 +321,46 @@ def test_aplicar_ensemble_falta_feature_raises():
     modelo = treinar_ensemble_logistico(scores_calib, y, l2_lambda=0.1)
     with pytest.raises(ValueError):
         aplicar_ensemble(modelo, {"a": np.array([50.0])})  # falta 'b'
+
+
+# ---------------------------------------------------------------------------
+# aplicabilidade_por_registro (TCC1: tecnica nao aplicavel sai do score)
+# ---------------------------------------------------------------------------
+from fakenumdetect.pontuacao.ModuleScoreUnificado import aplicabilidade_por_registro
+from fakenumdetect.estatisticas.ModuleAnaliseColunas import benford_aplicavel
+
+
+def test_aplicabilidade_breastw_benford_fora_dado_real():
+    # notas de 1 a 10: nenhuma coluna cobre 2 ordens de grandeza
+    X = np.load(os.path.join(os.path.dirname(__file__), "fixtures", "4_breastw.npz"))["X"]
+    ap = aplicabilidade_por_registro(X)
+    assert ap["isolation_forest"]["aplicavel"] and ap["autoencoder"]["aplicavel"]
+    assert not ap["benford"]["aplicavel"] and ap["benford"]["colunas"] == []
+    assert "ordens de grandeza" in ap["benford"]["motivo"]
+
+
+def test_aplicabilidade_benford_so_nas_colunas_aplicaveis_dado_real():
+    # AcademicAnomaly (sensores): so parte das colunas serve para Benford
+    d = np.load(os.path.join(os.path.dirname(__file__), "fixtures", "AcademicAnomaly.npz"), allow_pickle=True)
+    X = d["train"]
+    ap = aplicabilidade_por_registro(X)
+    esperado = [j for j in range(X.shape[1]) if benford_aplicavel(X[:, j])["aplicavel"]]
+    assert ap["benford"]["colunas"] == esperado
+    assert 0 < len(esperado) < X.shape[1]
+
+
+def test_aplicabilidade_jarfraud_benford_em_todas_dado_real():
+    X = np.load(os.path.join(os.path.dirname(__file__), "fixtures", "jarfraud_colunas_amostra.npz"))["X"]
+    assert aplicabilidade_por_registro(X)["benford"]["colunas"] == list(range(X.shape[1]))
+
+
+def test_aplicabilidade_autoencoder_exige_duas_colunas_e_minimo_de_registros():
+    X = np.load(os.path.join(os.path.dirname(__file__), "fixtures", "jarfraud_colunas_amostra.npz"))["X"]
+    uma = aplicabilidade_por_registro(X[:, :1])
+    assert uma["isolation_forest"]["aplicavel"] and not uma["autoencoder"]["aplicavel"]
+    assert "2 colunas" in uma["autoencoder"]["motivo"]
+    poucos = aplicabilidade_por_registro(X[:10])
+    assert not poucos["isolation_forest"]["aplicavel"] and not poucos["autoencoder"]["aplicavel"]
+    assert "menos de 20 registros" in poucos["isolation_forest"]["motivo"]
+    with pytest.raises(ValueError):
+        aplicabilidade_por_registro(X[:, 0])
