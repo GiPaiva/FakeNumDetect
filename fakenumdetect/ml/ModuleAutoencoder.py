@@ -42,6 +42,8 @@ import itertools
 import torch
 import torch.nn as nn
 
+from fakenumdetect.ModuleExcecoes import InsufficientDataError
+
 # Forca padrao da penalidade L1 de esparsidade sobre a camada latente (ver
 # `train_autoencoder` e `choose_sparsity_lambda`). 0.01 ficou dentro da
 # tolerancia de 10% de `choose_sparsity_lambda` nos 4 datasets reais do
@@ -402,7 +404,7 @@ def treinar_ensemble_autoencoders(X_train, X_val, param_grid: dict = None, n_mod
     X_train = np.asarray(X_train)
     n_sub = int(round(fracao * len(X_train)))
     if n_sub < 2:
-        raise ValueError("O subconjunto de cada modelo teria menos de 2 registros.")
+        raise InsufficientDataError("O subconjunto de cada modelo teria menos de 2 registros.")
 
     rng = np.random.default_rng(random_state)
     modelos, limiares, indices = [], [], []

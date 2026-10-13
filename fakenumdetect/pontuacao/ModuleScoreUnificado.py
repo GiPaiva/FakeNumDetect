@@ -48,6 +48,7 @@ from typing import Dict, List, Optional
 import numpy as np
 
 from fakenumdetect.estatisticas.ModuleAnaliseColunas import benford_aplicavel
+from fakenumdetect.ModuleExcecoes import InsufficientDataError, InvalidDataTypeError, NoApplicableTechniqueError
 
 METODOS_REGISTRO = ("isolation_forest", "autoencoder", "benford")
 
@@ -78,7 +79,7 @@ def aplicabilidade_por_registro(X_referencia, min_registros: int = 20, min_valor
     """
     X = np.asarray(X_referencia, dtype=float)
     if X.ndim != 2:
-        raise ValueError("X_referencia deve ser uma matriz (registros x colunas).")
+        raise InvalidDataTypeError("X_referencia deve ser uma matriz (registros x colunas).")
     n, d = X.shape
     poucos = n < min_registros
     motivo_poucos = f"menos de {min_registros} registros na referência ({n})" if poucos else ""
@@ -209,7 +210,7 @@ def unified_score_average(scores_normalizados: List[np.ndarray]) -> np.ndarray:
     dataset NAO devem entrar nesta lista (nao passar como zero).
     """
     if not scores_normalizados:
-        raise ValueError("Nenhum score fornecido para combinar.")
+        raise NoApplicableTechniqueError("Nenhum score fornecido para combinar.")
     stacked = np.stack(scores_normalizados, axis=0)
     return stacked.mean(axis=0)
 
@@ -246,11 +247,11 @@ def calibrate_weights(scores_normalizados_calibracao: Dict[str, np.ndarray],
     from sklearn.linear_model import LogisticRegression
 
     if not scores_normalizados_calibracao:
-        raise ValueError("Nenhum score fornecido para calibrar pesos.")
+        raise NoApplicableTechniqueError("Nenhum score fornecido para calibrar pesos.")
 
     y_calibracao = np.asarray(y_calibracao)
     if len(np.unique(y_calibracao)) < 2:
-        raise ValueError(
+        raise InsufficientDataError(
             "A fatia de calibracao precisa ter as DUAS classes (normal e "
             "anomalia) para a regressao logistica calibrar pesos, "
             "verifique se `incluir_calibracao=True` foi usado ao gerar "
@@ -291,7 +292,7 @@ def unified_score_weighted(scores_normalizados: List[np.ndarray], weights: List[
     (calibrados na fatia de calibracao, nunca no teste sendo avaliado).
     """
     if not scores_normalizados:
-        raise ValueError("Nenhum score fornecido para combinar.")
+        raise NoApplicableTechniqueError("Nenhum score fornecido para combinar.")
     if len(scores_normalizados) != len(weights):
         raise ValueError(
             f"scores e weights devem ter o mesmo tamanho "
@@ -329,10 +330,10 @@ def treinar_ensemble_logistico(scores_normalizados_calibracao: Dict[str, np.ndar
     from sklearn.linear_model import LogisticRegression
 
     if not scores_normalizados_calibracao:
-        raise ValueError("Nenhum score fornecido para treinar o ensemble.")
+        raise NoApplicableTechniqueError("Nenhum score fornecido para treinar o ensemble.")
     y_calibracao = np.asarray(y_calibracao)
     if len(np.unique(y_calibracao)) < 2:
-        raise ValueError(
+        raise InsufficientDataError(
             "A fatia de calibracao precisa ter as DUAS classes para "
             "treinar o ensemble supervisionado."
         )
@@ -363,10 +364,10 @@ def treinar_ensemble_mlp(scores_normalizados_calibracao: Dict[str, np.ndarray],
     from sklearn.neural_network import MLPClassifier
 
     if not scores_normalizados_calibracao:
-        raise ValueError("Nenhum score fornecido para treinar o ensemble.")
+        raise NoApplicableTechniqueError("Nenhum score fornecido para treinar o ensemble.")
     y_calibracao = np.asarray(y_calibracao)
     if len(np.unique(y_calibracao)) < 2:
-        raise ValueError(
+        raise InsufficientDataError(
             "A fatia de calibracao precisa ter as DUAS classes para "
             "treinar o ensemble supervisionado."
         )

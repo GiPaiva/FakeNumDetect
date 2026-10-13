@@ -18,6 +18,7 @@ import numpy as np
 from scipy.stats import chisquare, norm
 
 from fakenumdetect.avaliacao.ModuleCorrecaoMultipla import corrigir_pvalores
+from fakenumdetect.ModuleExcecoes import BenfordInapplicableError, EmptyDataError
 
 # ---------------------------------------------------------------------------
 # Distribuicoes esperadas pela Lei de Benford
@@ -142,7 +143,7 @@ def estatistica_z(counts, expected_probs, digit_range, alpha: float = 0.05) -> l
     counts = np.asarray(counts, dtype=float)
     n = counts.sum()
     if n == 0:
-        raise ValueError("Nenhum digito valido encontrado para analise.")
+        raise EmptyDataError("Nenhum digito valido encontrado para analise.")
     p_o = counts / n
     p_e = np.asarray(expected_probs, dtype=float)
     dif = np.abs(p_o - p_e)
@@ -163,7 +164,7 @@ def _analyze(digits: np.ndarray, digit_range: range, expected_probs: np.ndarray,
              classify_fn) -> dict:
     n = len(digits)
     if n == 0:
-        raise ValueError("Nenhum digito valido encontrado para analise.")
+        raise EmptyDataError("Nenhum digito valido encontrado para analise.")
 
     counts = np.array([np.sum(digits == d) for d in digit_range])
     observed_probs = counts / n
@@ -187,8 +188,14 @@ def _analyze(digits: np.ndarray, digit_range: range, expected_probs: np.ndarray,
     }
 
 
-def analyze_first_digit(data: Iterable[float]) -> dict:
+def analyze_first_digit(data: Iterable[float], exigir_aplicavel: bool = False) -> dict:
     """Executa o teste de Benford para o 1o digito sobre um conjunto de dados.
+
+    Com `exigir_aplicavel=True`, confere antes se a Lei de Benford se aplica
+    aos dados (a mesma regra da analise por coluna: pelo menos 100 valores
+    nao nulos cobrindo pelo menos 2 ordens de grandeza) e levanta
+    BenfordInapplicableError se nao se aplicar. O padrao (False) mantem o
+    comportamento anterior: o teste e feito em quaisquer dados.
 
     Retorna um dicionario com contagens observadas, probabilidades observadas
     e esperadas, estatistica qui-quadrado, p-valor, MAD, classificacao de
@@ -196,6 +203,16 @@ def analyze_first_digit(data: Iterable[float]) -> dict:
     afastam do esperado em 'digitos_desviantes' (Nigrini, 2012; ver
     estatistica_z).
     """
+    if exigir_aplicavel:
+        # importado aqui: ModuleAnaliseColunas importa este modulo
+        from fakenumdetect.estatisticas.ModuleAnaliseColunas import benford_aplicavel
+        dados = np.array([np.nan if x is None else x for x in data], dtype=float)
+        ap = benford_aplicavel(dados)
+        if not ap["aplicavel"]:
+            raise BenfordInapplicableError(
+                f"A Lei de Benford nao se aplica a estes dados: {ap['motivo']}. Alternativas: "
+                "terminacao de digitos (valores com |x| >= 1000) ou, por registro, Isolation Forest e autoencoder.")
+        data = dados
     digits = extract_first_digit(data)
     return _analyze(digits, range(1, 10), benford_first_digit_probs(), classify_mad_first_digit)
 

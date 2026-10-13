@@ -24,6 +24,8 @@ caso seja necessaria).
 from decimal import Decimal, ROUND_HALF_UP, ROUND_HALF_EVEN
 from typing import Iterable, List, Tuple
 
+from fakenumdetect.ModuleExcecoes import InvalidDataTypeError
+
 
 def parse_decimal_places(mean_str: str) -> int:
     """Conta as casas decimais informadas na string da media reportada."""
@@ -63,7 +65,7 @@ def grim_test(mean_str: str, n: int) -> dict:
     qualquer um dos dois.
     """
     if n <= 0:
-        raise ValueError("O tamanho da amostra (n) deve ser um inteiro positivo.")
+        raise InvalidDataTypeError("O tamanho da amostra (n) deve ser um inteiro positivo.")
 
     reported_mean = float(mean_str)
     decimals = parse_decimal_places(mean_str)

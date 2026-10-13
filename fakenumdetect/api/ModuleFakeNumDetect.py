@@ -73,6 +73,7 @@ from fakenumdetect.pontuacao.ModuleScoreUnificado import (
 )
 from fakenumdetect.preprocessamento.ModuleDatasetBundle import split_train_for_pseudo_validation
 from fakenumdetect.relatorio.ModuleRelatorio import gerar_relatorio_html
+from fakenumdetect.ModuleExcecoes import EmptyDataError, InsufficientDataError, InvalidDataTypeError
 
 METODOS = METODOS_REGISTRO
 NOMES_TECNICAS = {"isolation_forest": "Isolation Forest", "autoencoder": "Autoencoder", "benford": "Benford"}
@@ -152,27 +153,29 @@ class FakeNumDetect:
         if isinstance(X, pd.DataFrame):
             nomes = [str(c) for c in X.columns]
             if not ajustando and nomes != self.colunas_:
-                raise ValueError(f"As colunas devem ser as mesmas do fit, na mesma ordem: {self.colunas_}.")
+                raise InvalidDataTypeError(f"As colunas devem ser as mesmas do fit, na mesma ordem: {self.colunas_}.")
             texto = [str(c) for c in X.columns if not pd.api.types.is_numeric_dtype(X[c])]
             if texto:
-                raise ValueError(f"Colunas nao numericas: {texto}. Remova-as ou converta-as em numeros; "
-                                 "um identificador pode virar o indice do DataFrame (ex.: set_index).")
+                raise InvalidDataTypeError(f"Colunas nao numericas: {texto}. Remova-as ou converta-as em numeros; "
+                                           "um identificador pode virar o indice do DataFrame (ex.: set_index).")
             indice = X.index
             M = X.to_numpy(dtype=float)
         else:
             try:
                 M = np.asarray(X, dtype=float)
             except (TypeError, ValueError) as erro:
-                raise ValueError("X contem valores nao numericos; use so colunas numericas "
-                                 f"(detalhe: {erro}).") from None
+                raise InvalidDataTypeError("X contem valores nao numericos; use so colunas numericas "
+                                           f"(detalhe: {erro}).") from None
             if M.ndim != 2:
-                raise ValueError("X deve ser uma matriz (registros x colunas).")
+                raise InvalidDataTypeError("X deve ser uma matriz (registros x colunas).")
             nomes = [f"col{j}" for j in range(M.shape[1])]
             if not ajustando and M.shape[1] != len(self.colunas_):
-                raise ValueError(f"X deve ter {len(self.colunas_)} colunas, como no fit.")
+                raise InvalidDataTypeError(f"X deve ter {len(self.colunas_)} colunas, como no fit.")
             indice = pd.RangeIndex(len(M))
+        if M.size == 0:
+            raise EmptyDataError("X esta vazio: informe pelo menos um registro e uma coluna.")
         if not np.all(np.isfinite(M)):
-            raise ValueError("X contem valores ausentes ou infinitos; trate-os antes (os modelos nao os aceitam).")
+            raise InvalidDataTypeError("X contem valores ausentes ou infinitos; trate-os antes (os modelos nao os aceitam).")
         return M, nomes, indice
 
     def _scores_brutos(self, M):
@@ -202,7 +205,8 @@ class FakeNumDetect:
             raise ValueError("Informe X_cal e y_cal juntos, ou nenhum dos dois.")
         M, self.colunas_, _ = self._matriz(X, ajustando=True)
         if len(M) < MIN_REGISTROS_REFERENCIA:
-            raise ValueError(f"A referencia precisa de pelo menos {MIN_REGISTROS_REFERENCIA} registros.")
+            raise InsufficientDataError(f"A referencia precisa de pelo menos {MIN_REGISTROS_REFERENCIA} registros "
+                                        f"(recebidos: {len(M)}).")
 
         if self.regras_aplicabilidade:
             self.aplicabilidade_ = aplicabilidade_por_registro(M, min_registros=MIN_REGISTROS_REFERENCIA)

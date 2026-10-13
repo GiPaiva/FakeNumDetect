@@ -29,6 +29,8 @@ from typing import Optional
 
 import numpy as np
 
+from fakenumdetect.ModuleExcecoes import InsufficientDataError
+
 from fakenumdetect.estatisticas.ModuleGrim import (
     parse_decimal_places,
     round_half_up,
@@ -102,7 +104,7 @@ def sprite_test(mean_str: str, sd_str: str, n: int, min_val: int, max_val: int,
     (se houver), e o motivo caso nao seja viavel.
     """
     if n <= 1:
-        raise ValueError("n deve ser maior que 1 (desvio-padrao exige ao menos 2 observacoes).")
+        raise InsufficientDataError("n deve ser maior que 1 (desvio-padrao exige ao menos 2 observacoes).")
     if min_val >= max_val:
         raise ValueError("min_val deve ser menor que max_val.")
 

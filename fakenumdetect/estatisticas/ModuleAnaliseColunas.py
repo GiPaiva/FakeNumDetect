@@ -55,6 +55,7 @@ from fakenumdetect.estatisticas.ModuleBenford import analyze_first_digit
 from fakenumdetect.estatisticas.ModuleTerminacaoDigitos import analyze_terminal_digits
 from fakenumdetect.estatisticas.ModuleShannon import analyze_shannon
 from fakenumdetect.avaliacao.ModuleCorrecaoMultipla import corrigir_pvalores
+from fakenumdetect.ModuleExcecoes import InvalidDataTypeError
 
 TESTES_COM_PVALOR = ("benford", "terminacao")
 
@@ -139,7 +140,7 @@ def analisar_colunas(X, nomes: Optional[Sequence[str]] = None, alpha: float = 0.
         raise ValueError(f"criterio deve ser um de {CRITERIOS}, recebido '{criterio}'.")
     X = np.asarray(X, dtype=float)
     if X.ndim != 2:
-        raise ValueError("X deve ser uma matriz 2D (registros x colunas).")
+        raise InvalidDataTypeError("X deve ser uma matriz 2D (registros x colunas).")
     if nomes is None:
         nomes = [f"col{j}" for j in range(X.shape[1])]
     if len(nomes) != X.shape[1]:

@@ -9,13 +9,25 @@ Uso basico (ver README):
 
 A classe e importada sob demanda: quem usa so os modulos estatisticos
 (ex.: fakenumdetect.estatisticas.ModuleBenford) nao carrega o PyTorch.
+Os erros com nome proprio (ModuleExcecoes) tambem podem ser importados daqui.
 """
 
-__all__ = ["FakeNumDetect", "ResultadoDeteccao"]
+from fakenumdetect.ModuleExcecoes import (  # leves: nao carregam o PyTorch
+    BenfordInapplicableError,
+    EmptyDataError,
+    FakeNumDetectError,
+    InsufficientDataError,
+    InvalidDataTypeError,
+    NoApplicableTechniqueError,
+)
+
+_CLASSES_API = ["FakeNumDetect", "ResultadoDeteccao"]
+__all__ = _CLASSES_API + ["FakeNumDetectError", "EmptyDataError", "InsufficientDataError",
+                          "InvalidDataTypeError", "BenfordInapplicableError", "NoApplicableTechniqueError"]
 
 
 def __getattr__(nome):
-    if nome in __all__:
+    if nome in _CLASSES_API:
         from fakenumdetect.api import ModuleFakeNumDetect
         return getattr(ModuleFakeNumDetect, nome)
     raise AttributeError(f"module 'fakenumdetect' has no attribute '{nome}'")

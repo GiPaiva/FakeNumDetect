@@ -33,6 +33,8 @@ from typing import Iterable, Literal
 
 import numpy as np
 
+from fakenumdetect.ModuleExcecoes import EmptyDataError
+
 DigitPosition = Literal["first", "last", "all"]
 
 
@@ -92,7 +94,7 @@ def digit_frequencies(digits: np.ndarray, n_categories: int = 10) -> np.ndarray:
     """Retorna as probabilidades observadas de cada digito (0 a n_categories-1)."""
     n = len(digits)
     if n == 0:
-        raise ValueError("Nenhum digito valido encontrado para analise.")
+        raise EmptyDataError("Nenhum digito valido encontrado para analise.")
     counts = np.array([np.sum(digits == d) for d in range(n_categories)])
     return counts / n
 

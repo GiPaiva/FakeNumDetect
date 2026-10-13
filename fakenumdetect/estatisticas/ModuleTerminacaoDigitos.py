@@ -34,6 +34,8 @@ from typing import Iterable
 import numpy as np
 from scipy.stats import chisquare
 
+from fakenumdetect.ModuleExcecoes import EmptyDataError
+
 ROUND_DIGITS = {0, 5}
 EXPECTED_ROUND_RATIO = len(ROUND_DIGITS) / 10  # 0.2, sob uniformidade
 
@@ -70,7 +72,7 @@ def analyze_terminal_digits(data: Iterable[float]) -> dict:
     digits = extract_last_digit(data)
     n = len(digits)
     if n == 0:
-        raise ValueError("Nenhum digito valido encontrado para analise.")
+        raise EmptyDataError("Nenhum digito valido encontrado para analise.")
 
     counts = np.array([np.sum(digits == d) for d in range(10)])
     observed_probs = counts / n

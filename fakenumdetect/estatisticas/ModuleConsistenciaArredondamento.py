@@ -53,6 +53,7 @@ from scipy.stats import chi2_contingency
 from fakenumdetect.avaliacao.ModuleCorrecaoMultipla import corrigir_pvalores
 from fakenumdetect.estatisticas.ModuleAnaliseColunas import CRITERIOS, LIMIAR_MAD, terminacao_aplicavel
 from fakenumdetect.estatisticas.ModuleTerminacaoDigitos import ROUND_DIGITS, extract_last_digit
+from fakenumdetect.ModuleExcecoes import InsufficientDataError
 
 
 def _perfil(valores) -> dict:
@@ -86,7 +87,7 @@ def comparar_arredondamento(colunas: Mapping[str, np.ndarray], alpha: float = 0.
     if criterio not in CRITERIOS:
         raise ValueError(f"criterio deve ser um de {CRITERIOS}, recebido '{criterio}'.")
     if len(colunas) < 2:
-        raise ValueError("Informe pelo menos 2 colunas comparaveis.")
+        raise InsufficientDataError("Informe pelo menos 2 colunas comparaveis.")
 
     info, perfis = [], {}
     for nome, valores in colunas.items():
