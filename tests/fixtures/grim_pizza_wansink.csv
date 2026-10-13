@@ -1,0 +1,98 @@
+artigo,tabela,item,grupo,n,media,dp,tipo,media_acusada,dp_acusado,escala_likert
+1,1,pessoas no grupo,$4,62,3.00,1.55,media,0,0,0
+1,1,pessoas no grupo,$8,60,3.28,1.29,media,0,0,0
+1,1,estava com fome ao chegar,$4,62,6.62,1.85,media,1,0,1
+1,1,estava com fome ao chegar,$8,60,6.64,2.06,media,1,0,1
+1,1,estou com fome agora,$4,62,1.88,1.34,media,1,0,1
+1,1,estou com fome agora,$8,60,1.85,1.75,media,0,0,1
+1,1,proporcao de homens,$4,62,0.574,,proporcao,1,0,0
+1,1,proporcao de homens,$8,60,0.479,,proporcao,1,0,0
+1,2,a pizza estava otima,$4,62,6.89,1.39,media,0,0,1
+1,2,a pizza estava otima,$8,60,7.44,1.60,media,1,0,1
+1,2,item 2 (rotulo nao identificado),$4,62,7.08,1.30,media,0,0,1
+1,2,item 2 (rotulo nao identificado),$8,60,7.45,1.60,media,0,0,1
+1,2,o primeiro pedaco foi satisfatorio,$4,62,7.08,1.37,media,0,0,1
+1,2,o primeiro pedaco foi satisfatorio,$8,60,7.34,1.70,media,1,0,1
+1,2,item 4 (rotulo nao identificado),$4,62,7.05,1.40,media,0,0,1
+1,2,item 4 (rotulo nao identificado),$8,60,7.47,1.55,media,0,0,1
+1,2,o pedaco do meio estava otimo,$4,41,6.68,1.49,media,0,0,1
+1,2,o pedaco do meio estava otimo,$8,26,7.97,1.21,media,1,0,1
+1,2,o pedaco do meio foi satisfatorio,$4,41,6.68,1.49,media,0,0,1
+1,2,o pedaco do meio foi satisfatorio,$8,26,7.97,1.21,media,1,0,1
+1,2,o pedaco do meio foi agradavel,$4,41,6.64,1.48,media,1,0,1
+1,2,o pedaco do meio foi agradavel,$8,26,7.81,1.22,media,0,1,1
+1,2,item 8 (rotulo nao identificado),$4,47,6.15,1.89,media,0,0,1
+1,2,item 8 (rotulo nao identificado),$8,38,7.58,1.39,media,0,0,1
+1,2,o ultimo pedaco foi satisfatorio,$4,47,6.16,1.87,media,1,0,1
+1,2,o ultimo pedaco foi satisfatorio,$8,38,7.41,1.55,media,1,0,1
+1,2,item 10 (rotulo nao identificado),$4,47,5.98,1.86,media,0,0,1
+1,2,item 10 (rotulo nao identificado),$8,38,7.45,1.52,media,0,0,1
+3,2,comi demais,homens com mulheres,40,2.67,2.04,media,0,0,1
+3,2,comi demais,homens com homens,20,2.76,2.18,media,1,0,1
+3,2,comi demais,mulheres com homens,35,2.73,2.16,media,1,0,1
+3,2,comi demais,mulheres com mulheres,10,1.00,0.00,media,0,0,1
+3,2,me senti apressado,homens com mulheres,40,1.46,1.07,media,1,0,1
+3,2,me senti apressado,homens com homens,20,1.90,1.48,media,0,0,1
+3,2,me senti apressado,mulheres com homens,35,2.29,2.28,media,0,0,1
+3,2,me senti apressado,mulheres com mulheres,10,1.18,0.40,media,1,1,1
+3,2,calorias,homens com mulheres,40,478.75,290.67,media,0,0,0
+3,2,calorias,homens com homens,20,397.50,191.37,media,0,0,0
+3,2,calorias,mulheres com homens,35,463.61,264.25,media,1,0,0
+3,2,calorias,mulheres com mulheres,10,111.71,109.57,media,1,0,0
+3,2,estou desconfortavel,homens com mulheres,40,2.11,1.54,media,1,0,1
+3,2,estou desconfortavel,homens com homens,20,2.27,1.75,media,1,0,1
+3,2,estou desconfortavel,mulheres com homens,35,2.20,1.71,media,0,0,1
+3,2,estou desconfortavel,mulheres com mulheres,10,1.91,2.12,media,1,0,1
+3,3,comi demais,um homem no grupo misto,21,2.92,2.30,media,1,0,1
+3,3,comi demais,mais de um homem no grupo misto,19,2.53,1.81,media,0,0,1
+3,3,me senti apressado,um homem no grupo misto,21,1.65,1.34,media,1,0,1
+3,3,me senti apressado,mais de um homem no grupo misto,19,1.47,1.23,media,0,1,1
+3,3,calorias,um homem no grupo misto,21,409.52,246.87,media,0,0,0
+3,3,calorias,mais de um homem no grupo misto,19,555.26,321.84,media,0,0,0
+3,3,estou desconfortavel,um homem no grupo misto,21,2.32,1.77,media,1,0,1
+3,3,estou desconfortavel,mais de um homem no grupo misto,19,1.95,1.24,media,0,1,1
+4,2,comi mais pizza do que devia,"$4, 1 pedaco",18,2.63,2.06,media,1,0,1
+4,2,comi mais pizza do que devia,"$4, 2 pedacos",18,4.82,2.55,media,1,0,1
+4,2,comi mais pizza do que devia,"$4, 3 pedacos",7,6.00,2.00,media,0,0,1
+4,2,comi mais pizza do que devia,"$8, 1 pedaco",17,1.76,1.82,media,0,0,1
+4,2,comi mais pizza do que devia,"$8, 2 pedacos",19,3.53,2.39,media,0,0,1
+4,2,comi mais pizza do que devia,"$8, 3 pedacos",10,4.40,3.24,media,0,0,1
+4,2,me sinto culpado,"$4, 1 pedaco",18,2.39,1.94,media,0,0,1
+4,2,me sinto culpado,"$4, 2 pedacos",18,3.44,2.47,media,0,1,1
+4,2,me sinto culpado,"$4, 3 pedacos",7,3.71,1.49,media,0,1,1
+4,2,me sinto culpado,"$8, 1 pedaco",17,2.26,1.79,media,1,0,1
+4,2,me sinto culpado,"$8, 2 pedacos",19,1.68,1.42,media,0,0,1
+4,2,me sinto culpado,"$8, 3 pedacos",10,2.90,2.08,media,0,0,1
+4,2,estou desconfortavel,"$4, 1 pedaco",18,2.17,1.88,media,0,1,1
+4,2,estou desconfortavel,"$4, 2 pedacos",18,2.94,2.12,media,0,1,1
+4,2,estou desconfortavel,"$4, 3 pedacos",7,2.43,1.51,media,0,0,1
+4,2,estou desconfortavel,"$8, 1 pedaco",17,1.97,1.68,media,1,0,1
+4,2,estou desconfortavel,"$8, 2 pedacos",19,1.45,0.94,media,1,0,1
+4,2,estou desconfortavel,"$8, 3 pedacos",10,2.25,1.81,media,1,0,1
+4,2,comi demais,"$4, 1 pedaco",18,2.11,1.81,media,0,0,1
+4,2,comi demais,"$4, 2 pedacos",18,3.89,2.59,media,0,0,1
+4,2,comi demais,"$4, 3 pedacos",7,3.71,1.79,media,0,1,1
+4,2,comi demais,"$8, 1 pedaco",17,1.67,1.28,media,1,0,1
+4,2,comi demais,"$8, 2 pedacos",19,1.67,1.24,media,1,0,1
+4,2,comi demais,"$8, 3 pedacos",10,3.50,2.74,media,0,1,1
+4,2,comi mais do que devia,"$4, 1 pedaco",18,2.50,2.20,media,0,0,1
+4,2,comi mais do que devia,"$4, 2 pedacos",18,4.28,2.44,media,0,0,1
+4,2,comi mais do que devia,"$4, 3 pedacos",7,4.57,2.22,media,0,1,1
+4,2,comi mais do que devia,"$8, 1 pedaco",17,2.00,1.45,media,0,1,1
+4,2,comi mais do que devia,"$8, 2 pedacos",19,2.14,1.77,media,1,0,1
+4,2,comi mais do que devia,"$8, 3 pedacos",10,3.92,2.81,media,1,0,1
+4,3,comi mais pizza do que devia,"$8, 1 pedaco",19,1.76,1.82,media,1,0,1
+4,3,me sinto culpado,"$8, 1 pedaco",19,2.26,1.79,media,0,0,1
+4,3,estou desconfortavel,"$8, 1 pedaco",19,1.955,1.68,media,1,0,1
+4,3,comi demais,"$8, 1 pedaco",19,1.67,1.28,media,1,0,1
+4,3,comi mais do que devia,"$8, 1 pedaco",19,2.00,1.45,media,0,0,1
+4,3,comi mais pizza do que devia,"$8, 2 pedacos",21,3.53,2.39,media,1,0,1
+4,3,me sinto culpado,"$8, 2 pedacos",21,1.68,1.42,media,1,0,1
+4,3,estou desconfortavel,"$8, 2 pedacos",21,1.28,0.46,media,1,0,1
+4,3,comi demais,"$8, 2 pedacos",21,1.53,1.02,media,1,0,1
+4,3,comi mais do que devia,"$8, 2 pedacos",21,2.05,1.72,media,0,0,1
+4,3,comi mais pizza do que devia,"$8, 3 pedacos",12,4.40,3.24,media,1,0,1
+4,3,me sinto culpado,"$8, 3 pedacos",12,2.90,2.08,media,1,0,1
+4,3,estou desconfortavel,"$8, 3 pedacos",12,2.10,1.91,media,1,0,1
+4,3,comi demais,"$8, 3 pedacos",12,3.50,2.95,media,0,1,1
+4,3,comi mais do que devia,"$8, 3 pedacos",12,4.00,3.02,media,0,0,1

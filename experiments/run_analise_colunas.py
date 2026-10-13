@@ -25,7 +25,15 @@ positivo (colunas intactas sinalizadas), para nenhuma correcao,
 Bonferroni e BH, em dois tamanhos: amostra de 5000 linhas e dataset
 completo (~126 mil), para medir o excesso de poder do qui-quadrado.
 
-As duas partes sao avaliadas com os DOIS criterios de decisao de
+PARTE 3 (`z`): estatistica Z por digito do Benford (Nigrini, 2012),
+que aponta QUAIS primeiros digitos se afastam do esperado. Nos 4
+datasets, conta as colunas em que o Benford se aplica, as sinalizadas
+e as que tem algum digito desviante (Z com BH entre os 9 digitos), e
+guarda os digitos desviantes das sinalizadas. No seguro (Shu 2012),
+guarda os digitos desviantes de cada coluna com verdade conhecida
+(genuina ou fabricada). A Z e informativa e nao muda nenhuma decisao.
+
+As partes 1 e 2 sao avaliadas com os DOIS criterios de decisao de
 ModuleAnaliseColunas: "p" (so p-valor corrigido) e "p_e_mad" (p-valor
 corrigido E MAD acima do limite de "nonconformity", LIMIAR_MAD).
 
@@ -37,6 +45,7 @@ lista completa de p-valores (mesmo procedimento de `analisar_colunas`).
 Uso:
     python experiments/run_analise_colunas.py descritivo
     python experiments/run_analise_colunas.py injecao
+    python experiments/run_analise_colunas.py z
 """
 
 import os
@@ -170,8 +179,51 @@ def parte_injecao():
                 append_result_to_jsonl(RESULTS_PATH, linha)
 
 
+def _desviantes(benford):
+    return [{"digito": d["digito"], "direcao": d["direcao"], "z": round(d["z"], 2)}
+            for d in benford.get("digitos_desviantes", [])]
+
+
+def parte_z():
+    import run_seguro_shu2012 as seguro
+
+    linha = {"tipo": "z_por_digito", "correcao_entre_digitos": "bh", "alpha": 0.05, "datasets": {}}
+    for ds in DATASETS:
+        bundle = base._carregar_bundle(ds)
+        r = analisar_colunas(bundle.X, _nomes(bundle))
+        aplic = [c for c in r["colunas"] if c["benford"]["aplicavel"]]
+        info = {"n_benford_aplicavel": len(aplic),
+                "n_sinalizadas": sum(c["benford"]["sinalizado"] for c in aplic),
+                "n_com_digito_desviante": sum(bool(c["benford"]["digitos_desviantes"]) for c in aplic),
+                "sinalizadas": [{"nome": c["nome"], "n": c["benford"]["n"], "mad": c["benford"]["mad"],
+                                 "digitos_desviantes": _desviantes(c["benford"])}
+                                for c in aplic if c["benford"]["sinalizado"]]}
+        linha["datasets"][ds] = info
+        print(f"{ds}: Benford aplicavel={info['n_benford_aplicavel']} sinalizadas={info['n_sinalizadas']} "
+              f"com digito desviante={info['n_com_digito_desviante']}")
+        for c in info["sinalizadas"]:
+            print(f"   {c['nome']}: " + ", ".join(f"{d['digito']} ({d['direcao']})" for d in c["digitos_desviantes"]))
+
+    cols = seguro.colunas_com_verdade(seguro._carregar())
+    X = np.full((max(len(c["valores"]) for c in cols), len(cols)), np.nan)
+    for j, c in enumerate(cols):
+        X[: len(c["valores"]), j] = c["valores"]  # colunas de tamanhos diferentes; NaN e ignorado
+    r = analisar_colunas(X, [c["nome"] for c in cols])
+    linha["seguro_shu2012"] = []
+    for c, res in zip(cols, r["colunas"]):
+        b = res["benford"]
+        if not b["aplicavel"]:
+            continue
+        linha["seguro_shu2012"].append({"nome": c["nome"], "fabricada": c["fabricada"], "n": b["n"],
+                                        "sinalizado": b["sinalizado"], "digitos_desviantes": _desviantes(b)})
+        print(f"seguro {'FAB' if c['fabricada'] else 'GEN'} {c['nome']}: "
+              + ", ".join(f"{d['digito']} ({d['direcao']})" for d in _desviantes(b)))
+    append_result_to_jsonl(RESULTS_PATH, linha)
+
+
 if __name__ == "__main__":
-    if len(sys.argv) < 2 or sys.argv[1] not in ("descritivo", "injecao"):
+    partes = {"descritivo": parte_descritiva, "injecao": parte_injecao, "z": parte_z}
+    if len(sys.argv) < 2 or sys.argv[1] not in partes:
         print(__doc__)
         sys.exit(1)
-    parte_descritiva() if sys.argv[1] == "descritivo" else parte_injecao()
+    partes[sys.argv[1]]()

@@ -80,9 +80,12 @@ def _step(sample: np.ndarray, increase_variance: bool, min_val: int, max_val: in
         return False
 
     i = rng.choice(down_candidates)
-    j = rng.choice(up_candidates)
-    if i == j:
+    # o elemento que desce nao pode ser o mesmo que sobe; antes, sortear o
+    # mesmo elemento encerrava a tentativa inteira (ver test_sprite.py)
+    up_candidates = up_candidates[up_candidates != i]
+    if len(up_candidates) == 0:
         return False
+    j = rng.choice(up_candidates)
 
     sample[i] -= 1
     sample[j] += 1

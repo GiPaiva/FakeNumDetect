@@ -46,6 +46,8 @@ def test_relatorio_por_coluna_dado_real(tmp_path, analise_jarfraud_fabricada):
     assert analise_jarfraud_fabricada["colunas_suspeitas"] == ["sale"]
     assert '<tr class="suspeita">\n    <td>sale</td>' in html
     assert _imagens(html) == 1  # so o grafico de Benford da coluna suspeita
+    # legenda da estatistica Z embaixo do grafico
+    assert "Dígitos fora do esperado: 1 (falta), 2 (excesso), 3 (excesso)" in html
     assert "não é prova" in html
 
 

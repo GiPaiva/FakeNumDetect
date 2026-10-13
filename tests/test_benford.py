@@ -9,6 +9,7 @@ from fakenumdetect.estatisticas.ModuleBenford import (
     analyze_first_digit,
     analyze_second_digit,
     benford_record_suspicion_score,
+    estatistica_z,
 )
 
 
@@ -175,3 +176,75 @@ def test_limiares_de_mad_da_analise_por_coluna_batem_com_nigrini():
 
 def test_extract_primeiro_digito_ignora_none_e_zero():
     assert extract_first_digit([None, 0, 123, -0.045]).tolist() == [1, 4]
+
+
+# ---------------------------------------------------------------------------
+# Estatistica Z por digito (Nigrini, 2012)
+# ---------------------------------------------------------------------------
+
+def test_z_formula_de_nigrini_conta_a_mao():
+    # n=1000, 250 numeros comecando com 1 (esperado 30,103%):
+    # z = (|0,25 - 0,30103| - 1/2000) / sqrt(0,30103 * 0,69897 / 1000) = 3,4831
+    pe = benford_first_digit_probs()
+    counts = np.round(pe * 1000).astype(int)
+    counts[0], counts[1] = 250, counts[1] + (counts[0] - 250)
+    z = estatistica_z(counts, pe, range(1, 10))
+    assert z[0]["z"] == pytest.approx(3.4831, abs=1e-3)
+    assert z[0]["direcao"] == "falta" and z[1]["direcao"] == "excesso"
+
+
+def test_z_sem_correcao_de_continuidade_quando_ela_supera_a_diferenca():
+    # contagens iguais as esperadas: |p_o - p_e| = 0 < 1/(2n), z = 0 (e nao negativo)
+    pe = np.array([0.5, 0.5])
+    z = estatistica_z([50, 50], pe, range(2))
+    assert [d["z"] for d in z] == [0.0, 0.0]
+    assert not any(d["desviante"] for d in z)
+
+
+def test_z_bate_com_binomial_exato_dado_real_jarfraud():
+    # conferencia independente: o p-valor da Z (aproximacao normal) deve
+    # ficar perto do teste binomial exato do scipy, com n de ~5 mil valores
+    from scipy.stats import binomtest
+    dados = np.load("tests/fixtures/jarfraud_colunas_amostra.npz")
+    nomes = list(dados["feature_names"])
+    pe = benford_first_digit_probs()
+    for coluna in ("at", "sale"):
+        r = analyze_first_digit(dados["X"][:, nomes.index(coluna)])
+        for d, c, p in zip(r["z_por_digito"], r["observed_counts"], pe):
+            assert d["p_valor"] == pytest.approx(binomtest(int(c), r["n"], p).pvalue, abs=0.05)
+
+
+def test_z_dados_conformes_sem_digito_desviante(benford_conforming_data):
+    r = analyze_first_digit(benford_conforming_data)
+    assert len(r["z_por_digito"]) == 9
+    assert r["digitos_desviantes"] == []
+
+
+def test_z_aponta_os_digitos_de_dados_uniformes(non_conforming_data):
+    # uniforme entre 100 e 999: cada primeiro digito ~11%; falta 1 (Benford 30%)
+    # e sobra 9 (Benford 4,6%)
+    r = analyze_first_digit(non_conforming_data)
+    direcao = {d["digito"]: d["direcao"] for d in r["digitos_desviantes"]}
+    assert direcao[1] == "falta" and direcao[9] == "excesso"
+
+
+def test_z_segundo_digito_tem_dez_digitos(benford_conforming_data):
+    r = analyze_second_digit(benford_conforming_data)
+    assert [d["digito"] for d in r["z_por_digito"]] == list(range(10))
+
+
+@pytest.mark.parametrize("analisar", [analyze_first_digit, analyze_second_digit])
+def test_z_alarme_falso_controlado_pelo_bh(analisar):
+    # em dados que seguem Benford, uma coluna so tem digito "desviante" por
+    # acaso; com BH entre os digitos, isso acontece em ate ~alpha (5%) das
+    # colunas (medido: 5% no 1o digito e 2,5% no 2o, em 200 amostras).
+    # Com a semente 42 e 20 mil valores, o 2o digito 3 sai desviante por
+    # acaso (p ajustado 0,001), por isso o teste olha a taxa, e nao um caso
+    taxa = np.mean([bool(analisar(10 ** np.random.default_rng(s).uniform(0, 5, 5000))["digitos_desviantes"])
+                    for s in range(100)])
+    assert taxa <= 0.08
+
+
+def test_z_sem_digitos_levanta_erro():
+    with pytest.raises(ValueError):
+        estatistica_z([0] * 9, benford_first_digit_probs(), range(1, 10))

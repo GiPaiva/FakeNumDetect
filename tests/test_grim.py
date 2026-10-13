@@ -65,3 +65,24 @@ def test_grim_batch_and_summary():
     assert summary["consistent"] == 2
     assert summary["inconsistent"] == 1
     assert summary["inconsistent_ratio"] == pytest.approx(1 / 3)
+
+
+def test_grim_concorda_com_especialistas_artigos_pizza():
+    # 97 medias publicadas em tres artigos de pizza do laboratorio de Wansink;
+    # gabarito: apendice de van der Zee, Anaya e Brown (2017), que acusa 44
+    # (42 medias e 2 porcentagens). A unica divergencia e um empate exato:
+    # 107/40 = 2,675, que a biblioteca arredonda para 2,68 (metade para cima
+    # e metade para par) e o gabarito aceitou como 2,67 (arredondamento
+    # "conservador", em qualquer direcao)
+    import csv
+    import os
+    caminho = os.path.join(os.path.dirname(__file__), "fixtures", "grim_pizza_wansink.csv")
+    with open(caminho, encoding="utf-8") as f:
+        linhas = list(csv.DictReader(f))
+    acusa = [not grim_test(l["media"], int(l["n"]))["consistent"] for l in linhas]
+    gabarito = [l["media_acusada"] == "1" for l in linhas]
+    assert len(linhas) == 97 and sum(gabarito) == 44
+    assert all(a for a, g in zip(acusa, gabarito) if g)  # todas as acusadas pelo gabarito
+    divergentes = [l for l, a, g in zip(linhas, acusa, gabarito) if a != g]
+    assert [(l["media"], l["n"]) for l in divergentes] == [("2.67", "40")]
+    assert grim_test("2.67", 40)["predicted_mean"] == 2.675

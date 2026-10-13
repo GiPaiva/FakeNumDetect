@@ -128,7 +128,9 @@ def analisar_colunas(X, nomes: Optional[Sequence[str]] = None, alpha: float = 0.
     Retorna dict com:
       - 'colunas': lista, uma entrada por coluna, com 'nome', 'benford',
         'terminacao', 'shannon' e 'suspeita' (True se algum teste
-        aplicavel foi sinalizado);
+        aplicavel foi sinalizado); quando o Benford se aplica, ele traz
+        tambem 'digitos_desviantes' (estatistica Z por digito, informativa:
+        nao entra na decisao de suspeita);
       - 'n_testes': quantos p-valores entraram na correcao;
       - 'correcao', 'alpha', 'criterio';
       - 'colunas_suspeitas': nomes das colunas suspeitas.
@@ -156,7 +158,9 @@ def analisar_colunas(X, nomes: Optional[Sequence[str]] = None, alpha: float = 0.
             b = analyze_first_digit(_valores_validos(col))
             res["benford"].update({"n": b["n"], "p_valor": b["p_value"], "mad": b["mad"],
                                    "conformidade": b["conformity"],
-                                   "probs_observadas": [float(x) for x in b["observed_probs"]]})
+                                   "probs_observadas": [float(x) for x in b["observed_probs"]],
+                                   "digitos_desviantes": [{k: d[k] for k in ("digito", "z", "p_ajustado", "direcao")}
+                                                          for d in b["digitos_desviantes"]]})
             pvalores.append(b["p_value"]); destinos.append((j, "benford"))
 
         ap_t = terminacao_aplicavel(col, min_valores=min_valores, min_abs=min_abs_terminacao)

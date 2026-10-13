@@ -94,6 +94,23 @@ def test_fabricacao_inventada_quebra_benford(jarfraud):
     c = r["colunas"][j]
     assert c["benford"]["rejeitado"] and c["benford"]["mad_relevante"]
     assert "sale" in r["colunas_suspeitas"]
+    # a Z aponta onde esta o desvio: uniforme entre ~0 e ~42,8 mil quase
+    # so gera valores de 10 mil a 39 mil, comecando com 1, 2 ou 3 em partes
+    # iguais; sobram 2 e 3 (Benford: 17,6% e 12,5%) e falta 1 (30,1%)
+    direcao = {d["digito"]: d["direcao"] for d in c["benford"]["digitos_desviantes"]}
+    assert direcao[2] == direcao[3] == "excesso" and direcao[1] == "falta"
+
+
+def test_z_e_informativa_nao_muda_a_suspeita(jarfraud):
+    # na fixture genuina, 'at' e 'sale' tem um digito desviante cada (n ~5 mil),
+    # mas o desvio e pequeno (MAD) e nenhuma coluna e suspeita
+    X, nomes = jarfraud
+    r = analisar_colunas(X, nomes, correcao="bh")
+    com_desvio = {c["nome"] for c in r["colunas"] if c["benford"]["digitos_desviantes"]}
+    assert com_desvio == {"at", "sale"}
+    assert r["colunas_suspeitas"] == []
+    d = r["colunas"][nomes.index("sale")]["benford"]["digitos_desviantes"][0]
+    assert set(d) == {"digito", "z", "p_ajustado", "direcao"}
 
 
 def test_ponto_cego_coluna_totalmente_inventada(jarfraud):

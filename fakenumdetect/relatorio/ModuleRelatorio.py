@@ -87,6 +87,14 @@ def _grafico_benford(nome: str, probs_observadas: Sequence[float]) -> str:
     return _figura_para_base64(fig)
 
 
+def _legenda_digitos(desviantes) -> str:
+    """Frase com os digitos que a estatistica Z apontou, ex.:
+    'Dígitos fora do esperado: 1 (falta), 5 (excesso).'"""
+    if not desviantes:
+        return "Nenhum dígito isolado ficou fora do esperado pela estatística Z."
+    return "Dígitos fora do esperado: " + ", ".join(f"{d['digito']} ({d['direcao']})" for d in desviantes) + "."
+
+
 def _motivo_generico(motivo: str) -> str:
     """Tira do motivo os numeros especificos de cada coluna, para agrupar
     motivos iguais: 'cobre só 1.8 ordens de grandeza (mínimo 2.0)' vira
@@ -125,7 +133,9 @@ TEMPLATE = """<!DOCTYPE html>
   .nota { color: #555; font-size: 0.88em; }
   img { max-width: 100%; }
   .rolagem { overflow-x: auto; }
-  @media print { body { margin: 0; } h2, table, .graficos img { break-inside: avoid; } }
+  .graficos figure { margin: 0; max-width: 420px; }
+  .graficos figcaption { font-size: 0.85em; color: #555; }
+  @media print { body { margin: 0; } h2, table, .graficos figure { break-inside: avoid; } }
 </style>
 </head>
 <body>
@@ -197,7 +207,8 @@ Os p-valores de todos os testes foram corrigidos para múltiplas comparações (
 {% endif %}
 {% if colunas.graficos %}
 <h3>Distribuição do primeiro dígito nas colunas suspeitas pelo Benford</h3>
-<div class="graficos">{% for g in colunas.graficos %}<img src="data:image/png;base64,{{ g }}" alt="Gráfico de Benford">{% endfor %}</div>
+<div class="graficos">{% for g in colunas.graficos %}<figure><img src="data:image/png;base64,{{ g.imagem }}" alt="Gráfico de Benford"><figcaption>{{ g.legenda }}</figcaption></figure>{% endfor %}</div>
+<p class="nota">Os dígitos fora do esperado vêm da estatística Z de cada dígito (Nigrini, 2012), com correção de Benjamini-Hochberg entre os 9 dígitos da coluna. Ela mostra onde está o desvio, mas não entra na decisão de suspeita.</p>
 {% if colunas.graficos_omitidos %}<p class="nota">{{ colunas.graficos_omitidos }} gráfico(s) omitido(s) para manter o relatório curto.</p>{% endif %}
 {% endif %}
 <p class="nota">"Não aplicável" significa que o teste não faz sentido para aquele tipo de dado (por exemplo, Benford exige valores que
@@ -284,7 +295,8 @@ def gerar_relatorio_html(caminho_saida: str, titulo: str = "Relatório FakeNumDe
             if b.get("sinalizado"):
                 suspeitas_benford.append(c)
         for c in suspeitas_benford[:MAX_GRAFICOS_COLUNAS]:
-            graficos.append(_grafico_benford(c["nome"], c["benford"]["probs_observadas"]))
+            graficos.append({"imagem": _grafico_benford(c["nome"], c["benford"]["probs_observadas"]),
+                             "legenda": _legenda_digitos(c["benford"].get("digitos_desviantes", []))})
         colunas = {
             "n": len(analise_colunas["colunas"]),
             "n_testadas": sum(c["benford"]["aplicavel"] or c["terminacao"]["aplicavel"] for c in analise_colunas["colunas"]),

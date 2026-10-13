@@ -15,7 +15,9 @@ import warnings
 from typing import Iterable
 
 import numpy as np
-from scipy.stats import chisquare
+from scipy.stats import chisquare, norm
+
+from fakenumdetect.avaliacao.ModuleCorrecaoMultipla import corrigir_pvalores
 
 # ---------------------------------------------------------------------------
 # Distribuicoes esperadas pela Lei de Benford
@@ -119,6 +121,40 @@ def classify_mad_second_digit(mad: float) -> str:
     return "nonconformity"
 
 
+def estatistica_z(counts, expected_probs, digit_range, alpha: float = 0.05) -> list:
+    """Estatistica Z de cada digito (Nigrini, 2012, cap. 5):
+
+        z = (|p_o - p_e| - 1/(2n)) / sqrt(p_e (1 - p_e) / n)
+
+    O termo 1/(2n) e a correcao de continuidade, usada so quando e menor
+    que |p_o - p_e| (como em Nigrini). O p-valor e bilateral pela normal
+    padrao, e os p-valores dos digitos sao corrigidos por
+    Benjamini-Hochberg, porque sao varios testes sobre a mesma coluna.
+
+    A Z aponta QUAIS digitos se afastam do esperado; ela nao decide se a
+    coluna e suspeita. Com n grande, ela acusa diferencas minusculas
+    (mesma razao de o MAD entrar no criterio da analise por coluna).
+
+    Retorna uma lista, um item por digito, com 'digito', 'z', 'p_valor',
+    'p_ajustado', 'desviante' (p_ajustado <= alpha) e 'direcao'
+    ('excesso' se p_o > p_e, 'falta' caso contrario).
+    """
+    counts = np.asarray(counts, dtype=float)
+    n = counts.sum()
+    if n == 0:
+        raise ValueError("Nenhum digito valido encontrado para analise.")
+    p_o = counts / n
+    p_e = np.asarray(expected_probs, dtype=float)
+    dif = np.abs(p_o - p_e)
+    correcao = 1 / (2 * n)
+    z = np.where(correcao < dif, dif - correcao, dif) / np.sqrt(p_e * (1 - p_e) / n)
+    p = 2 * norm.sf(z)
+    bh = corrigir_pvalores(p, metodo="bh", alpha=alpha)
+    return [{"digito": int(d), "z": float(zi), "p_valor": float(pi), "p_ajustado": float(pa),
+             "desviante": bool(rej), "direcao": "excesso" if po > pe else "falta"}
+            for d, zi, pi, pa, rej, po, pe in zip(digit_range, z, p, bh["p_ajustado"], bh["rejeitado"], p_o, p_e)]
+
+
 # ---------------------------------------------------------------------------
 # Analise principal
 # ---------------------------------------------------------------------------
@@ -135,6 +171,7 @@ def _analyze(digits: np.ndarray, digit_range: range, expected_probs: np.ndarray,
 
     chi2_stat, p_value = chisquare(f_obs=counts, f_exp=expected_counts)
     mad = mean_absolute_deviation(observed_probs, expected_probs)
+    z = estatistica_z(counts, expected_probs, digit_range)
 
     return {
         "n": n,
@@ -145,6 +182,8 @@ def _analyze(digits: np.ndarray, digit_range: range, expected_probs: np.ndarray,
         "p_value": float(p_value),
         "mad": mad,
         "conformity": classify_fn(mad),
+        "z_por_digito": z,
+        "digitos_desviantes": [d for d in z if d["desviante"]],
     }
 
 
@@ -152,8 +191,10 @@ def analyze_first_digit(data: Iterable[float]) -> dict:
     """Executa o teste de Benford para o 1o digito sobre um conjunto de dados.
 
     Retorna um dicionario com contagens observadas, probabilidades observadas
-    e esperadas, estatistica qui-quadrado, p-valor, MAD e classificacao de
-    conformidade (Nigrini, 2012).
+    e esperadas, estatistica qui-quadrado, p-valor, MAD, classificacao de
+    conformidade e estatistica Z de cada digito, com os digitos que se
+    afastam do esperado em 'digitos_desviantes' (Nigrini, 2012; ver
+    estatistica_z).
     """
     digits = extract_first_digit(data)
     return _analyze(digits, range(1, 10), benford_first_digit_probs(), classify_mad_first_digit)
