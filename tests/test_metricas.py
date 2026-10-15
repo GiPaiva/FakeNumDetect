@@ -23,6 +23,14 @@ def test_evaluate_perfect_separation():
     assert result["f1"] == 1.0
     assert result["pr_auc"] == 1.0
     assert result["mcc"] == 1.0
+    assert result["specificity"] == 1.0
+
+
+def test_especificidade_conta_so_os_genuinos():
+    # 4 genuinos, 1 sinalizado por engano -> especificidade 3/4; os 2 fabricados nao entram
+    y_true = np.array([0, 0, 0, 0, 1, 1])
+    y_score = np.array([0.1, 0.9, 0.2, 0.3, 0.8, 0.1])
+    assert evaluate(y_true, y_score, threshold=0.5)["specificity"] == 0.75
 
 
 def test_evaluate_worst_case_inverted_scores():

@@ -34,6 +34,16 @@ Uso:
     python experiments/run_kfold_comparacao.py correcao   # BH/Bonferroni nas comparacoes, depois dos 4 rodados
     python experiments/run_kfold_comparacao.py aplicabilidade <nome_dataset>
     python experiments/run_kfold_comparacao.py resumo_aplicabilidade   # depois dos 4 rodados com a regra
+    python experiments/run_kfold_comparacao.py sementes <nome_dataset>  # validacao cruzada repetida, 10 sementes
+    python experiments/run_kfold_comparacao.py resumo_sementes          # depois dos 4 rodados com as sementes
+
+Validacao cruzada repetida: a mesma validacao
+cruzada, repetida com 10 sementes (1 a 10); a semente muda a divisao dos
+folds e a inicializacao do Isolation Forest, do autoencoder e do MLP. Os
+hiperparametros sao os mesmos. `resumo_sementes()` informa media e desvio
+entre as sementes de F1, PR-AUC, MCC e especificidade (cada semente vale a
+media dos seus folds) e o Wilcoxon pareado entre o score unificado e cada
+tecnica, com a unidade base x semente (40 pares), corrigido por BH.
 """
 
 import os
@@ -75,6 +85,8 @@ from fakenumdetect.pontuacao.ModuleScoreUnificado import (
 HERE = os.path.dirname(__file__)
 RESULTS_PATH = os.path.join(HERE, "..", "results", "results_kfold_comparacao.jsonl")
 APLICABILIDADE_PATH = os.path.join(HERE, "..", "results", "results_aplicabilidade_registro.jsonl")
+SEMENTES_PATH = os.path.join(HERE, "..", "results", "results_kfold_sementes.jsonl")
+SEMENTES = list(range(1, 11))  # validacao cruzada repetida: 10 sementes, diferentes da 42 do estudo principal
 
 # hiperparametros ja calibrados (results_isolation_forest.jsonl / results_autoencoder.jsonl),
 # reusados em todos os folds de cada dataset
@@ -138,7 +150,8 @@ def _carregar_bundle(nome_dataset):
     raise ValueError(f"Dataset desconhecido: {nome_dataset}")
 
 
-def rodar_dataset(nome_dataset, config=None, bundle=None, results_path=RESULTS_PATH, aplicabilidade=False):
+def rodar_dataset(nome_dataset, config=None, bundle=None, results_path=RESULTS_PATH, aplicabilidade=False,
+                  semente=42):
     """Validacao cruzada de um dataset. `config`, `bundle` e `results_path`
     permitem reutilizar o mesmo protocolo em um dataset fora dos 4 do
     estudo principal (ex.: run_seguro_shu2012.py), sem entrar no Friedman
@@ -146,7 +159,9 @@ def rodar_dataset(nome_dataset, config=None, bundle=None, results_path=RESULTS_P
     `aplicabilidade=True`: o score unificado (media, ponderado e ensembles)
     so usa as tecnicas aplicaveis ao treino do fold, e o Benford so as
     colunas aplicaveis (aplicabilidade_por_registro). Com False, o calculo
-    e o mesmo de antes."""
+    e o mesmo de antes.
+    `semente`: divisao dos folds e inicializacao do Isolation Forest, do
+    autoencoder e do MLP; 42 (padrao) reproduz o estudo principal."""
     config = config or CONFIGS[nome_dataset]
     bundle = bundle if bundle is not None else _carregar_bundle(nome_dataset)
     y = bundle.y
@@ -156,7 +171,7 @@ def rodar_dataset(nome_dataset, config=None, bundle=None, results_path=RESULTS_P
     print(f"Dataset: {nome_dataset} | X shape: {X.shape} | "
           f"total anomalias: {(y == 1).sum()}/{len(y)} | n_splits={n_splits}")
 
-    folds = generate_kfold_semi_supervised(y, n_splits=n_splits, random_state=42,
+    folds = generate_kfold_semi_supervised(y, n_splits=n_splits, random_state=semente,
                                             incluir_calibracao=True)
     print(f"{len(folds)} folds gerados (com fatia de calibracao).\n")
 
@@ -191,7 +206,7 @@ def rodar_dataset(nome_dataset, config=None, bundle=None, results_path=RESULTS_P
         # --- Isolation Forest ---
         if_calib_model = calibrate_isolation_forest(X_train, X_val, param_grid={
             k: [v] for k, v in config["if_params"].items()
-        })
+        }, random_state=semente)
         if_model = if_calib_model["model"]
         if_val_scores = raw_suspicion_score(if_model, X_val)
         if_threshold = float(np.percentile(if_val_scores, 95))
@@ -202,7 +217,7 @@ def rodar_dataset(nome_dataset, config=None, bundle=None, results_path=RESULTS_P
         ae_calib_model = calibrate_autoencoder(
             X_train_s, X_val_s, param_grid=config["ae_param_grid"],
             epochs=config["ae_epochs"], patience=config["ae_patience"],
-            sparsity_lambda=config["ae_sparsity_lambda"],
+            sparsity_lambda=config["ae_sparsity_lambda"], random_state=semente,
         )
         ae_model = ae_calib_model["model"]
         ae_threshold = determine_threshold_mad(ae_model, X_val_s, k=3.0)
@@ -278,7 +293,8 @@ def rodar_dataset(nome_dataset, config=None, bundle=None, results_path=RESULTS_P
         m_ensemble_log = evaluate(y_test, log_test, threshold=log_threshold)
         f1_ensemble_log.append(m_ensemble_log["f1"])
 
-        modelo_mlp = treinar_ensemble_mlp(norm_calib, y_calib, hidden_layer_sizes=(4,), alpha=0.1)
+        modelo_mlp = treinar_ensemble_mlp(norm_calib, y_calib, hidden_layer_sizes=(4,), alpha=0.1,
+                                          random_state=semente)
         mlp_val = aplicar_ensemble(modelo_mlp, norm_val)
         mlp_threshold = float(np.percentile(mlp_val, 95))
         mlp_test = aplicar_ensemble(modelo_mlp, norm_test)
@@ -292,6 +308,9 @@ def rodar_dataset(nome_dataset, config=None, bundle=None, results_path=RESULTS_P
               f"Ens.log={m_ensemble_log['f1']:.4f} Ens.mlp={m_ensemble_mlp['f1']:.4f} | "
               f"pesos={ {k: round(v, 3) for k, v in pesos_info['pesos'].items()} }")
 
+        metricas_fold = {"isolation_forest": m_if, "autoencoder": m_ae, "benford": m_benford,
+                         "unificado_media": m_uni_media, "unificado_ponderado": m_uni_pond,
+                         "ensemble_logistico": m_ensemble_log, "ensemble_mlp": m_ensemble_mlp}
         append_result_to_jsonl(results_path, {
             "tipo": "fold_individual",
             "dataset": nome_dataset,
@@ -316,6 +335,9 @@ def rodar_dataset(nome_dataset, config=None, bundle=None, results_path=RESULTS_P
             "pr_auc_ensemble_mlp": m_ensemble_mlp["pr_auc"],
             "pesos_calibrados": pesos_info["pesos"],
             "coeficientes_brutos": pesos_info["coeficientes_brutos"],
+            "semente": semente,
+            **{f"{metrica}_{nome}": m[chave] for nome, m in metricas_fold.items()
+               for metrica, chave in (("mcc", "mcc"), ("especificidade", "specificity"))},
             **({"metodos_unificado": ordem,
                 "n_colunas_benford_unificado": len(cols_benford)} if aplicabilidade else {}),
         })
@@ -556,6 +578,72 @@ def resumo_aplicabilidade():
     return resultado
 
 
+METODOS_SEMENTES = ['isolation_forest', 'autoencoder', 'benford', 'unificado_media', 'unificado_ponderado', 'ensemble_logistico', 'ensemble_mlp']
+METRICAS_SEMENTES = ("f1", "pr_auc", "mcc", "especificidade")
+
+
+def _medias_por_semente(caminho=SEMENTES_PATH):
+    """{dataset: {semente: {metrica_metodo: media entre os folds}}}, com a
+    ultima execucao de cada (dataset, semente, fold)."""
+    import json
+    folds = {}
+    with open(caminho, encoding="utf-8") as f:
+        for linha in f:
+            d = json.loads(linha)
+            if d.get("tipo") == "fold_individual":
+                folds[(d["dataset"], d["semente"], d["fold"])] = d
+    medias = {}
+    for (ds, sem, _), d in folds.items():
+        medias.setdefault(ds, {}).setdefault(sem, []).append(d)
+    return {ds: {sem: {f"{mt}_{m}": float(np.mean([d[f"{mt}_{m}"] for d in lista]))
+                       for mt in METRICAS_SEMENTES for m in METODOS_SEMENTES}
+                 for sem, lista in por_sem.items()}
+            for ds, por_sem in medias.items()}
+
+
+def resumo_sementes():
+    """Media e desvio entre as sementes, e Wilcoxon pareado do score
+    unificado contra cada tecnica (unidade: base x semente), com BH."""
+    from fakenumdetect.avaliacao.ModuleCorrecaoMultipla import corrigir_pvalores
+
+    medias = _medias_por_semente()
+    faltando = [n for n in CONFIGS if n not in medias or sorted(medias[n]) != SEMENTES]
+    if faltando:
+        raise ValueError(f"Faltam sementes para: {faltando}.")
+    por_dataset = {}
+    for ds in CONFIGS:
+        por_dataset[ds] = {chave: {"media": float(np.mean([medias[ds][s][chave] for s in SEMENTES])),
+                                   "desvio": float(np.std([medias[ds][s][chave] for s in SEMENTES], ddof=1))}
+                           for chave in medias[ds][SEMENTES[0]]}
+        print(f"\n{ds} (media +/- desvio entre {len(SEMENTES)} sementes)")
+        for m in METODOS_SEMENTES:
+            print(f"  {m:20s} " + "  ".join(f"{mt}={por_dataset[ds][f'{mt}_{m}']['media']:.3f}+/-"
+                                             f"{por_dataset[ds][f'{mt}_{m}']['desvio']:.3f}" for mt in METRICAS_SEMENTES))
+
+    unidades = [(ds, s) for ds in CONFIGS for s in SEMENTES]
+    comparacoes = []
+    for mt in ("f1", "pr_auc"):
+        for unif in ("unificado_media", "unificado_ponderado"):
+            for tec in ("isolation_forest", "autoencoder", "benford"):
+                a = [medias[ds][s][f"{mt}_{tec}"] for ds, s in unidades]
+                b = [medias[ds][s][f"{mt}_{unif}"] for ds, s in unidades]
+                wilc = wilcoxon_paired_datasets(a, b, dataset_names=[f"{ds}_s{s}" for ds, s in unidades])
+                comparacoes.append({"metrica": mt, "unificado": unif, "tecnica": tec, "n_pares": len(unidades),
+                                    "diferenca_media": float(np.mean(np.array(b) - np.array(a))),
+                                    "unificado_maior_em": int(np.sum(np.array(b) > np.array(a))),
+                                    "wilcoxon": wilc})
+    bh = corrigir_pvalores([c["wilcoxon"]["p_valor"] for c in comparacoes], metodo="bh")
+    print(f"\nWilcoxon pareado (unidade base x semente, {len(unidades)} pares), BH sobre {len(comparacoes)} comparacoes")
+    for c, pb, rej in zip(comparacoes, bh["p_ajustado"], bh["rejeitado"]):
+        c["wilcoxon"]["p_bh"], c["wilcoxon"]["rejeitado_bh"] = float(pb), bool(rej)
+        print(f"  {c['metrica']:6s} {c['unificado']:20s} x {c['tecnica']:17s} dif={c['diferenca_media']:+.4f} "
+              f"unif maior em {c['unificado_maior_em']}/{c['n_pares']} p={c['wilcoxon']['p_valor']:.4g} p_BH={pb:.4g}")
+    resultado = {"tipo": "resumo_sementes", "sementes": SEMENTES, "por_dataset": por_dataset,
+                 "comparacoes": comparacoes}
+    append_result_to_jsonl(SEMENTES_PATH, resultado)
+    return resultado
+
+
 if __name__ == "__main__":
     if len(sys.argv) < 2:
         print(__doc__)
@@ -569,5 +657,11 @@ if __name__ == "__main__":
         rodar_dataset(sys.argv[2], results_path=APLICABILIDADE_PATH, aplicabilidade=True)
     elif arg == "resumo_aplicabilidade":
         resumo_aplicabilidade()
+    elif arg == "sementes":
+        for semente in SEMENTES:
+            print(f"\n######## semente {semente} ########")
+            rodar_dataset(sys.argv[2], results_path=SEMENTES_PATH, semente=semente)
+    elif arg == "resumo_sementes":
+        resumo_sementes()
     else:
         rodar_dataset(arg)

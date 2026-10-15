@@ -48,7 +48,7 @@ def find_best_f1_threshold(y_true: np.ndarray, y_score: np.ndarray) -> tuple:
 
 
 def evaluate(y_true, y_score, threshold: Optional[float] = None) -> dict:
-    """Calcula Precision, Recall, F1, PR-AUC e MCC.
+    """Calcula Precision, Recall, F1, PR-AUC, MCC e especificidade.
 
     y_true: labels binarios (0=normal, 1=anomalia/fabricado).
     y_score: score de suspeicao continuo (quanto maior, mais suspeito).
@@ -75,6 +75,9 @@ def evaluate(y_true, y_score, threshold: Optional[float] = None) -> dict:
     y_pred = (y_score >= threshold_used).astype(int)
 
     mcc = matthews_corrcoef(y_true, y_pred) if len(np.unique(y_pred)) > 1 else 0.0
+    # especificidade: fracao dos genuinos (0) que nao foram sinalizados
+    genuinos = y_true == 0
+    specificity = float(np.mean(y_pred[genuinos] == 0))
 
     return {
         "precision": float(precision_score(y_true, y_pred, zero_division=0)),
@@ -82,6 +85,7 @@ def evaluate(y_true, y_score, threshold: Optional[float] = None) -> dict:
         "f1": float(f1_score(y_true, y_pred, zero_division=0)),
         "pr_auc": pr_auc,
         "mcc": float(mcc),
+        "specificity": specificity,
         "threshold_used": float(threshold_used),
         "threshold_source": threshold_source,
         "n": len(y_true),
