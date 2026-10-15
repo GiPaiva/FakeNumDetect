@@ -32,8 +32,12 @@ fit(X):
   - limiar: percentil 95 do score unificado na validacao.
 
 detect(X): scores por registro, sinalizacao (score >= limiar), analise
-por coluna (analisar_colunas) e, se `colunas_comparaveis` for informado,
-a consistencia do arredondamento entre essas colunas.
+por coluna (analisar_colunas), o LAUDO do lote com as sete tecnicas
+(ModuleLaudo: cada tecnica diz quanto suspeita do lote inteiro, ou por que
+nao se aplica, e todas juntas pela correcao de Simes) e, se
+`colunas_comparaveis` for informado, a consistencia do arredondamento
+entre essas colunas. GRIM e SPRITE entram no laudo quando
+`estatisticas_publicadas` e informado.
 
 report(resultado, caminho): relatorio HTML (gerar_relatorio_html).
 
@@ -61,6 +65,7 @@ from fakenumdetect.estatisticas.ModuleBenford import benford_record_suspicion_sc
 from fakenumdetect.estatisticas.ModuleConsistenciaArredondamento import comparar_arredondamento
 from fakenumdetect.ml.ModuleAutoencoder import calibrate_autoencoder, choose_sparsity_lambda, reconstruction_error
 from fakenumdetect.ml.ModuleIsolationForest import calibrate_isolation_forest, raw_suspicion_score
+from fakenumdetect.pontuacao.ModuleLaudo import _validar_nivel, gerar_laudo, preparar_referencia
 from fakenumdetect.pontuacao.ModuleScoreUnificado import (
     METODOS_REGISTRO,
     aplicabilidade_por_registro,
@@ -92,6 +97,9 @@ class ResultadoDeteccao:
     comparar_arredondamento por grupo de colunas comparaveis (ou None).
     `tecnicas`: 'usadas' (lista), 'excluidas' ({tecnica: motivo}) e
     'colunas_benford' (colunas usadas pelo Benford por registro).
+    `laudo`: saida de gerar_laudo; `laudo["tabela"]` tem uma linha por
+    tecnica (suspeicao 0-100 do lote, se acusa e o que encontrou, ou o
+    motivo de nao se aplicar) e a linha 'Juntas'.
     """
     registros: pd.DataFrame
     limiar: float
@@ -99,6 +107,7 @@ class ResultadoDeteccao:
     arredondamento: Optional[list] = None
     pesos: dict = field(default_factory=dict)
     tecnicas: dict = field(default_factory=dict)
+    laudo: Optional[dict] = None
 
 
 class FakeNumDetect:
@@ -125,13 +134,22 @@ class FakeNumDetect:
         no AcademicAnomaly (results_aplicabilidade_registro.jsonl), por isso
         e opcao, e nao padrao; sem rotulos, ela evita que uma tecnica que nao
         se aplica dilua as outras na media simples;
+      - `confianca_referencia` (0 a 5, padrao 5): no laudo, com que regua
+        os testes de digitos comparam o lote: 5 = so os dados de referencia
+        do fit, 0 = so a regra teorica (Lei de Benford e finais
+        uniformes), niveis intermediarios misturam as duas (ModuleLaudo);
+      - `rigor` (0 a 5, padrao 5): alarme falso aceito para a coluna
+        "acusa" do laudo, de 5% (nivel 5) a 0,1% (nivel 0). Escolha os dois
+        niveis ANTES de olhar o resultado; o laudo registra os niveis usados;
+      - `n_sorteios`: lotes honestos sorteados por coluna no laudo;
       - `random_state`: semente de todas as etapas.
     """
 
     def __init__(self, alpha: float = 0.05, correcao: str = "bh", parametros_if: Optional[dict] = None,
                  grade_ae: Optional[dict] = None, sparsity_lambda: Optional[float] = None,
                  epocas: int = 100, paciencia: int = 10, fracao_validacao: float = 0.2,
-                 percentil_limiar: float = 95, regras_aplicabilidade: bool = False, random_state: int = 42):
+                 percentil_limiar: float = 95, regras_aplicabilidade: bool = False,
+                 confianca_referencia: int = 5, rigor: int = 5, n_sorteios: int = 1000, random_state: int = 42):
         self.alpha = alpha
         self.correcao = correcao
         self.parametros_if = parametros_if
@@ -142,6 +160,9 @@ class FakeNumDetect:
         self.fracao_validacao = fracao_validacao
         self.percentil_limiar = percentil_limiar
         self.regras_aplicabilidade = regras_aplicabilidade
+        self.confianca_referencia = _validar_nivel("confianca_referencia", confianca_referencia)
+        self.rigor = _validar_nivel("rigor", rigor)
+        self.n_sorteios = n_sorteios
         self.random_state = random_state
         self.ajustado_ = False
 
@@ -257,20 +278,31 @@ class FakeNumDetect:
                                             np.asarray(y_cal), l2_lambda=0.1)["pesos"]
 
         self.limiar_ = float(np.percentile(self._unificar(self._normalizar(brutos_va)), self.percentil_limiar))
+        # laudo: limite de cada tecnica por registro (p95 da validacao) e digitos da referencia
+        self.limites_laudo_ = {m: float(np.percentile(brutos_va[m], 95))
+                               for m in ("isolation_forest", "autoencoder") if m in self.metodos_}
+        self.referencia_digitos_ = preparar_referencia(M)
         self.ajustado_ = True
         return self
 
-    def detect(self, X, colunas_comparaveis: Optional[Sequence[Sequence[str]]] = None) -> ResultadoDeteccao:
-        """Pontua cada registro de X e analisa suas colunas.
+    def detect(self, X, colunas_comparaveis: Optional[Sequence[Sequence[str]]] = None,
+               estatisticas_publicadas: Optional[pd.DataFrame] = None) -> ResultadoDeteccao:
+        """Pontua cada registro de X, analisa suas colunas e monta o laudo
+        do lote (X inteiro) com as sete tecnicas.
 
         `colunas_comparaveis`: grupos de nomes de colunas produzidas pelo
         mesmo processo (ex.: [["leitura_inicial", "leitura_final"]]), para
         o teste de consistencia do arredondamento. O teste nao diz qual
-        coluna do par e a fabricada."""
+        coluna do par e a fabricada.
+        `estatisticas_publicadas`: tabela opcional de estatisticas
+        publicadas sobre os mesmos dados (colunas 'media' e 'n' e, para o
+        SPRITE, 'dp', 'minimo' e 'maximo'; media e dp como texto), para o
+        GRIM e o SPRITE do laudo."""
         if not self.ajustado_:
             raise RuntimeError("Chame fit antes de detect.")
         M, nomes, indice = self._matriz(X, ajustando=False)
-        norm = self._normalizar(self._scores_brutos(M))
+        brutos = self._scores_brutos(M)
+        norm = self._normalizar(brutos)
         unificado = self._unificar(norm)
         registros = pd.DataFrame({f"score_{m}": norm[m] for m in self.metodos_}, index=indice)
         registros["score_unificado"] = unificado
@@ -289,9 +321,15 @@ class FakeNumDetect:
         tecnicas = {"usadas": list(self.metodos_),
                     "excluidas": {m: self.aplicabilidade_[m]["motivo"] for m in METODOS if m not in self.metodos_},
                     "colunas_benford": [nomes[j] for j in self.colunas_benford_] if "benford" in self.metodos_ else []}
+        laudo = gerar_laudo(M, nomes, self.referencia_digitos_,
+                            {m: (brutos[m], lim) for m, lim in self.limites_laudo_.items()},
+                            excluidas=tecnicas["excluidas"], estatisticas_publicadas=estatisticas_publicadas,
+                            confianca_referencia=self.confianca_referencia, rigor=self.rigor,
+                            n_sorteios=self.n_sorteios, random_state=self.random_state)
         return ResultadoDeteccao(registros=registros, limiar=self.limiar_,
                                  colunas=analisar_colunas(M, nomes, alpha=self.alpha, correcao=self.correcao),
-                                 arredondamento=arredondamento, pesos=dict(self.pesos_), tecnicas=tecnicas)
+                                 arredondamento=arredondamento, pesos=dict(self.pesos_), tecnicas=tecnicas,
+                                 laudo=laudo)
 
     def report(self, resultado: ResultadoDeteccao, caminho: str, titulo: str = "Relatório FakeNumDetect",
                descricao_dados: Optional[str] = None) -> str:
@@ -302,4 +340,4 @@ class FakeNumDetect:
                                     limiar_registros=resultado.limiar,
                                     ids_registros=list(resultado.registros.index),
                                     analise_colunas=resultado.colunas, descricao_dados=descricao_dados,
-                                    tecnicas=resultado.tecnicas or None)
+                                    tecnicas=resultado.tecnicas or None, laudo=resultado.laudo)

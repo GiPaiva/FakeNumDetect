@@ -157,6 +157,24 @@ o desvio pode ter causas legítimas, como erros de registro, eventos raros ou ca
 {% endif %}
 </div>
 
+{% if laudo %}
+<h2>Laudo do lote: as sete técnicas</h2>
+<p>Cada técnica olhou o lote inteiro do seu jeito e respondeu com uma suspeição de 0 a 100: com que frequência dados
+honestos ficariam tão estranhos assim por acaso (100 = quase nunca). Uma técnica que não se aplica a este tipo de dado
+não opina, e o motivo aparece. <strong>Juntas</strong> sobe quando qualquer técnica vê um sinal forte (correção de Simes).</p>
+<table>
+  <tr><th>Técnica</th><th>Olhou</th><th>Suspeição</th><th>Acusa</th><th>Achado ou motivo</th></tr>
+  {% for l in laudo.linhas %}
+  <tr{% if l.suspeita %} class="suspeita"{% endif %}><td>{% if l.juntas %}<strong>{{ l.tecnica }}</strong>{% else %}{{ l.tecnica }}{% endif %}</td>
+    <td>{{ l.olhou }}</td><td>{{ l.suspeicao }}</td><td>{{ l.acusa }}</td><td{% if not l.aplicou %} class="nota"{% endif %}>{{ l.achado }}</td></tr>
+  {% endfor %}
+</table>
+<p class="nota">Régua dos testes de dígitos: confiança na referência {{ laudo.confianca }} de 5
+(5 = comparar com os dados de referência; 0 = comparar com a Lei de Benford e com finais uniformes).
+Rigor {{ laudo.rigor }} de 5: acusa quando o alarme falso aceito é de até {{ laudo.alpha_pct }}. A suspeição ordena o que
+investigar primeiro; não é a probabilidade de fraude.</p>
+{% endif %}
+
 {% if registros %}
 <h2>1. Análise por registro</h2>
 <p>Cada registro recebeu um score de suspeição de 0 a 100, que combina várias técnicas de detecção. Registros com score
@@ -230,7 +248,7 @@ def gerar_relatorio_html(caminho_saida: str, titulo: str = "Relatório FakeNumDe
                          scores_registros=None, limiar_registros: Optional[float] = None,
                          ids_registros: Optional[Sequence] = None, analise_colunas: Optional[dict] = None,
                          top_n: int = 20, descricao_dados: Optional[str] = None,
-                         tecnicas: Optional[dict] = None) -> str:
+                         tecnicas: Optional[dict] = None, laudo: Optional[dict] = None) -> str:
     """Gera o relatorio HTML autocontido e o grava em `caminho_saida`.
 
     `scores_registros`: score de suspeicao unificado (0-100) de cada
@@ -240,6 +258,8 @@ def gerar_relatorio_html(caminho_saida: str, titulo: str = "Relatório FakeNumDe
     `analise_colunas`: saida de `ModuleAnaliseColunas.analisar_colunas`.
     `tecnicas`: tecnicas do score por registro, como em
     ResultadoDeteccao.tecnicas ('usadas', 'excluidas' e 'colunas_benford').
+    `laudo`: saida de ModuleLaudo.gerar_laudo (ResultadoDeteccao.laudo),
+    mostrada como a primeira tabela do relatorio.
     Pelo menos um dos dois niveis precisa ser informado.
 
     Retorna o caminho do arquivo gerado.
@@ -314,9 +334,23 @@ def gerar_relatorio_html(caminho_saida: str, titulo: str = "Relatório FakeNumDe
             "motivos": [{"texto": m, "n": n} for m, n in motivos.most_common()],
         }
 
+    laudo_ctx = None
+    if laudo is not None:
+        linhas_laudo = []
+        for l in laudo["tabela"].to_dict("records"):
+            aplicou = bool(l["aplicou"])
+            acusa = aplicou and bool(l["acusa"])
+            linhas_laudo.append({"tecnica": l["tecnica"], "olhou": l["olhou"], "aplicou": aplicou,
+                                 "juntas": l["tecnica"] == "Juntas", "suspeita": acusa,
+                                 "acusa": ("sim" if acusa else "não") if aplicou else "",
+                                 "suspeicao": f"{l['suspeicao']:.1f}" if aplicou else "", "achado": l["achado"]})
+        laudo_ctx = {"linhas": linhas_laudo,
+                     "confianca": laudo["confianca_referencia"], "rigor": laudo["rigor"],
+                     "alpha_pct": f"{100 * laudo['alpha']:g}%".replace(".", ",")}
+
     html = Environment(autoescape=True).from_string(TEMPLATE).render(
         titulo=titulo, data=datetime.now().strftime("%d/%m/%Y %H:%M"), descricao_dados=descricao_dados,
-        registros=registros, colunas=colunas,
+        registros=registros, colunas=colunas, laudo=laudo_ctx,
         tecnicas=None if not (tecnicas and registros) else {
             "usadas": [NOMES_TECNICAS.get(m, m) for m in tecnicas.get("usadas", [])],
             "colunas_benford": tecnicas.get("colunas_benford", []),
