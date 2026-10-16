@@ -46,6 +46,11 @@ Uso:
     python experiments/run_analise_colunas.py descritivo
     python experiments/run_analise_colunas.py injecao
     python experiments/run_analise_colunas.py z
+    python experiments/run_analise_colunas.py tecnicas
+
+PARTE 4 (`tecnicas`): aplicabilidade das sete tecnicas em cada base do
+projeto (as 4, o seguro e a pizza), com o motivo, pelas regras ja
+existentes na biblioteca, sem nenhuma regra nova.
 """
 
 import os
@@ -221,8 +226,79 @@ def parte_z():
     append_result_to_jsonl(RESULTS_PATH, linha)
 
 
+MOTIVO_SO_PUBLICADAS = "exige médias e desvios publicados (com n e escala), e não registros brutos"
+MOTIVO_SEM_BRUTOS = "só há estatísticas publicadas, sem registros brutos"
+
+
+def _aplicabilidade_registros(X_registros, X_colunas):
+    """As cinco tecnicas que olham dados brutos, com as regras da
+    biblioteca: IF, AE e Benford por aplicabilidade_por_registro;
+    terminacao, Benford por coluna e Shannon pelas regras do laudo."""
+    from fakenumdetect.pontuacao.ModuleScoreUnificado import aplicabilidade_por_registro
+    from fakenumdetect.pontuacao.ModuleLaudo import aplicabilidade_digitos
+
+    ap = aplicabilidade_por_registro(X_registros)
+    info = {m: {"aplicavel": ap[m]["aplicavel"], "motivo": ap[m]["motivo"]}
+            for m in ("isolation_forest", "autoencoder")}
+    d = X_colunas.shape[1]
+    for tec in ("benford", "terminacao", "shannon"):
+        res = [aplicabilidade_digitos(X_colunas[:, j], tec) for j in range(d)]
+        aptas = sum(r["aplicavel"] for r in res)
+        motivos = sorted({r["motivo"].split(" (")[0] for r in res if not r["aplicavel"]})
+        info[tec] = {"aplicavel": aptas > 0, "colunas_aptas": aptas, "colunas": d,
+                     "motivo": "" if aptas else "; ".join(motivos)}
+    for tec in ("grim", "sprite"):
+        info[tec] = {"aplicavel": False, "motivo": MOTIVO_SO_PUBLICADAS}
+    return info
+
+
+def parte_tecnicas():
+    """Aplicabilidade das sete tecnicas em cada base do projeto, com o
+    motivo, pelas regras da biblioteca (nenhuma regra nova). No seguro, as
+    tecnicas por registro usam as 2 colunas avaliadas no nivel de registro
+    e as de digitos usam as 16 colunas com verdade conhecida. Na pizza,
+    so ha estatisticas publicadas."""
+    import csv
+    import run_seguro_shu2012 as seguro
+    from run_grim_sprite_pizza import FIXTURE
+
+    linha = {"tipo": "aplicabilidade_tecnicas", "bases": {}}
+    for ds in DATASETS:
+        bundle = base._carregar_bundle(ds)
+        linha["bases"][ds] = {"n_registros": int(bundle.X.shape[0]), "n_colunas": int(bundle.X.shape[1]),
+                              **_aplicabilidade_registros(bundle.X, bundle.X)}
+
+    X_reg, _ = seguro.dados_registro()
+    cols = seguro.colunas_com_verdade(seguro._carregar())
+    X_col = np.full((max(len(c["valores"]) for c in cols), len(cols)), np.nan)
+    for j, c in enumerate(cols):
+        X_col[: len(c["valores"]), j] = c["valores"]
+    linha["bases"]["shu2012"] = {"n_registros": int(X_reg.shape[0]), "n_colunas": int(X_col.shape[1]),
+                                 **_aplicabilidade_registros(X_reg, X_col)}
+
+    with open(FIXTURE, encoding="utf-8") as f:
+        pizza = list(csv.DictReader(f))
+    likert = sum(l["escala_likert"] == "1" for l in pizza)
+    linha["bases"]["pizza_wansink"] = {
+        "n_medias": len(pizza), "n_likert": likert,
+        **{m: {"aplicavel": False, "motivo": MOTIVO_SEM_BRUTOS}
+           for m in ("isolation_forest", "autoencoder", "benford", "terminacao", "shannon")},
+        "grim": {"aplicavel": True, "motivo": "", "medias": len(pizza)},
+        "sprite": {"aplicavel": True, "motivo": "", "medias_likert": likert,
+                   "observacao": "escala suposta de 1 a 9; o artigo não informa a escala"},
+    }
+
+    for nome, info in linha["bases"].items():
+        print(f"\n{nome}")
+        for tec in ("isolation_forest", "autoencoder", "benford", "terminacao", "shannon", "grim", "sprite"):
+            t = info[tec]
+            extra = f" ({t['colunas_aptas']} de {t['colunas']} colunas)" if "colunas_aptas" in t and t["aplicavel"] else ""
+            print(f"  {tec:17s} {'SIM' if t['aplicavel'] else 'nao'}{extra} {t['motivo']}")
+    append_result_to_jsonl(RESULTS_PATH, linha)
+
+
 if __name__ == "__main__":
-    partes = {"descritivo": parte_descritiva, "injecao": parte_injecao, "z": parte_z}
+    partes = {"descritivo": parte_descritiva, "injecao": parte_injecao, "z": parte_z, "tecnicas": parte_tecnicas}
     if len(sys.argv) < 2 or sys.argv[1] not in partes:
         print(__doc__)
         sys.exit(1)

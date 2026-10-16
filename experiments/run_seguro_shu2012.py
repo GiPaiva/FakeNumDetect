@@ -110,16 +110,23 @@ def rodar_colunas():
                                               "correcao": "bh", "alpha": 0.05, "resumo": resumo, "colunas": linhas})
 
 
-def rodar_registro():
-    from run_kfold_comparacao import rodar_dataset
-
+def dados_registro():
+    """X e y do nivel de registro: todos os Calibri e os Cambria
+    subamostrados a FRACAO_CAMBRIA (semente 42). Usado tambem por
+    run_terminacao_registro.py."""
     completo = _carregar(colunas=FEATURES_REGISTRO)
     rng = np.random.default_rng(42)
     originais = np.flatnonzero(completo.y == 0)
     fabricados = rng.choice(np.flatnonzero(completo.y == 1), size=int(round(FRACAO_CAMBRIA * len(originais))),
                             replace=False)
     manter = np.sort(np.concatenate([originais, fabricados]))
-    X, y = completo.X[manter], completo.y[manter]
+    return completo.X[manter], completo.y[manter]
+
+
+def rodar_registro():
+    from run_kfold_comparacao import rodar_dataset
+
+    X, y = dados_registro()
     print(f"Registros: {len(y)} ({int((y == 0).sum())} Calibri + {int(y.sum())} Cambria, prevalencia {y.mean():.3f})")
 
     # hiperparametros numa divisao unica (so inliers em treino/validacao)

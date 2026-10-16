@@ -34,7 +34,7 @@ from typing import Iterable
 import numpy as np
 from scipy.stats import chisquare
 
-from fakenumdetect.ModuleExcecoes import EmptyDataError
+from fakenumdetect.ModuleExcecoes import EmptyDataError, InsufficientDataError, InvalidDataTypeError
 
 ROUND_DIGITS = {0, 5}
 EXPECTED_ROUND_RATIO = len(ROUND_DIGITS) / 10  # 0.2, sob uniformidade
@@ -97,3 +97,69 @@ def analyze_terminal_digits(data: Iterable[float]) -> dict:
         "expected_round_ratio": EXPECTED_ROUND_RATIO,
         "round_number_excess": round_number_ratio - EXPECTED_ROUND_RATIO,
     }
+
+
+# ---------------------------------------------------------------------------
+# Score de suspeicao por registro (avaliacao das tecnicas por registro)
+# ---------------------------------------------------------------------------
+
+def terminacao_record_suspicion_score(X, X_referencia, min_abs: float = 1000,
+                                      min_valores: int = 100) -> np.ndarray:
+    """Score de suspeicao POR REGISTRO, baseado na raridade do ultimo
+    digito de cada valor em relacao a REFERENCIA (dados presumidamente
+    genuinos), coluna por coluna.
+
+    Para cada coluna em que a terminacao se aplica na referencia (pelo
+    menos `min_valores` valores com |x| >= `min_abs`, a mesma regra da
+    analise por coluna), estima a frequencia de cada ultimo digito na
+    referencia, com suavizacao de Laplace (+1 em cada digito, para que um
+    digito nunca visto nao tenha probabilidade zero). O score de cada
+    registro e a media de -log2(frequencia(ultimo digito)) entre as suas
+    colunas aplicaveis com |x| >= `min_abs`; registros sem nenhum valor
+    elegivel recebem 0.
+
+    A comparacao e com a referencia, e nao com a uniforme teorica: sob a
+    uniforme, todo digito tem a mesma raridade e o score seria constante.
+    Com a referencia, o score sobe tanto para o excesso de numeros
+    redondos quanto para a FALTA deles, quando os dados genuinos os tem.
+
+    IMPORTANTE - simplificacao deliberada, como no Benford por registro:
+    o teste de terminacao classico e ao nivel de coluna; esta adaptacao
+    existe para medir a tecnica no mesmo protocolo por registro do
+    Isolation Forest e do autoencoder.
+    """
+    X = np.asarray(X, dtype=float)
+    R = np.asarray(X_referencia, dtype=float)
+    if X.ndim == 1:
+        X = X.reshape(-1, 1)
+    if R.ndim == 1:
+        R = R.reshape(-1, 1)
+    if X.shape[1] != R.shape[1]:
+        raise InvalidDataTypeError(
+            f"X tem {X.shape[1]} colunas e a referencia tem {R.shape[1]}.")
+
+    def _elegiveis(M):
+        with np.errstate(invalid="ignore"):
+            return np.isfinite(M) & (np.abs(M) >= min_abs)
+
+    def _digitos(M, mask):
+        return np.where(mask, np.round(np.abs(np.where(mask, M, 0.0))), 0).astype(np.int64) % 10
+
+    mask_r = _elegiveis(R)
+    colunas = np.flatnonzero(mask_r.sum(axis=0) >= min_valores)
+    if len(colunas) == 0:
+        raise InsufficientDataError(
+            f"Nenhuma coluna da referencia tem {min_valores} valores com |x| >= {min_abs:g}; "
+            "a terminacao nao se aplica.")
+
+    dig_r = _digitos(R[:, colunas], mask_r[:, colunas])
+    contagens = np.stack([np.bincount(dig_r[mask_r[:, c], i], minlength=10)
+                          for i, c in enumerate(colunas)])  # (colunas, 10)
+    surpresa = -np.log2((contagens + 1) / (contagens.sum(axis=1, keepdims=True) + 10))
+
+    mask_x = _elegiveis(X[:, colunas])
+    dig_x = _digitos(X[:, colunas], mask_x)
+    s = surpresa[np.arange(len(colunas)), dig_x]  # (registros, colunas)
+    n = mask_x.sum(axis=1)
+    soma = np.where(mask_x, s, 0.0).sum(axis=1)
+    return np.where(n > 0, soma / np.maximum(n, 1), 0.0)
