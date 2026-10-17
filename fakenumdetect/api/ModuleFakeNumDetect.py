@@ -17,7 +17,8 @@ fit(X):
     score, com aviso e motivo; o Benford usa so as colunas aplicaveis;
   - separa 80/20 os dados de referencia em treino e validacao
     (split_train_for_pseudo_validation);
-  - Isolation Forest: calibrate_isolation_forest nos dados originais;
+  - Isolation Forest: calibrate_isolation_forest nos dados originais,
+    com os valores do artigo original (DEFAULT_IF_PARAMS);
   - Sparse Autoencoder: padronizacao ajustada no treino; arquitetura
     escolhida pela menor perda de validacao sem esparsidade, lambda pela
     regra de choose_sparsity_lambda e modelo final treinado com esse lambda;
@@ -116,8 +117,9 @@ class FakeNumDetect:
     Parametros:
       - `alpha`, `correcao`: nivel e correcao (bh, bonferroni ou nenhuma)
         da analise por coluna e da consistencia do arredondamento;
-      - `parametros_if`: grade do Isolation Forest (padrao: a de
-        calibrate_isolation_forest);
+      - `parametros_if`: hiperparametros do Isolation Forest (padrao:
+        DEFAULT_IF_PARAMS, valores do artigo original; contamination nao
+        e aceita, ver calibrate_isolation_forest);
       - `grade_ae`: grade de arquitetura do autoencoder (padrao: a de
         calibrate_autoencoder);
       - `sparsity_lambda`: None escolhe pela regra de

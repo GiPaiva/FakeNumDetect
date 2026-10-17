@@ -41,7 +41,6 @@ def test_isolation_forest_macrodata_end_to_end(bundle):
 
     calib = calibrate_isolation_forest(
         X_train_sub, X_pseudo_val,
-        param_grid={"n_estimators": [50, 100, 200], "contamination": [0.01, 0.05, 0.1]},
     )
     model = calib["model"]
 
@@ -71,7 +70,6 @@ def test_isolation_forest_macrodata_threshold_percentile_sensitivity(bundle):
 
     calib = calibrate_isolation_forest(
         X_train_sub, X_pseudo_val,
-        param_grid={"n_estimators": [50, 100, 200], "contamination": [0.01, 0.05, 0.1]},
     )
     model = calib["model"]
     pseudo_val_scores = raw_suspicion_score(model, X_pseudo_val)

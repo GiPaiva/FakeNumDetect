@@ -30,7 +30,7 @@ def test_bootstrap_paired_metric_diff_real_data_breastw():
 
     if_calib = calibrate_isolation_forest(
         bundle.X_train, bundle.X_val,
-        param_grid={"n_estimators": [50], "contamination": [0.05]},
+        param_grid={"n_estimators": [50]},
     )
     ae_calib = calibrate_autoencoder(
         X_train_scaled, scaler.transform(bundle.X_val),

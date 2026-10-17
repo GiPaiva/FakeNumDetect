@@ -24,7 +24,7 @@ from fakenumdetect.preprocessamento.ModuleLoaderShu2012 import load_shu2012
 
 FIXTURES = os.path.join(os.path.dirname(__file__), "fixtures")
 # mesma configuracao do breastw nos experimentos, com menos epocas para o teste
-CONFIG = dict(parametros_if={"n_estimators": [50], "contamination": [0.01]},
+CONFIG = dict(parametros_if={"n_estimators": [50]},
               grade_ae={"hidden_cap": [8], "dropout": [0.0]}, sparsity_lambda=0.01, epocas=50, paciencia=5,
               regras_aplicabilidade=False)  # padrao: versao do estudo principal (as tres tecnicas sempre)
 

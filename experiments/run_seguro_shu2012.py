@@ -59,7 +59,7 @@ RESULTS_PATH = os.path.join(HERE, "..", "results", "results_seguro_shu2012.jsonl
 RESULTS_KFOLD = os.path.join(HERE, "..", "results", "results_seguro_shu2012_kfold.jsonl")
 FEATURES_REGISTRO = ["baseline_car1", "update_car1"]
 FRACAO_CAMBRIA = 1 / 3
-IF_GRID = {"n_estimators": [50, 100, 200], "contamination": [0.05, 0.1, 0.2]}
+IF_GRID = None  # valores do artigo original (DEFAULT_IF_PARAMS)
 AE_GRID = {"hidden_cap": [8], "dropout": [0.0, 0.1, 0.2]}  # com 2 features, hidden_cap acima de 8 nao muda a rede
 
 

@@ -33,7 +33,7 @@ def analise_jarfraud_fabricada():
 @pytest.fixture(scope="module")
 def scores_breastw():
     b = load_adbench(os.path.join(FIX, "4_breastw.npz"))
-    modelo = calibrate_isolation_forest(b.X_train, b.X_val, param_grid={"n_estimators": [50], "contamination": [0.01]})["model"]
+    modelo = calibrate_isolation_forest(b.X_train, b.X_val, param_grid={"n_estimators": [50]})["model"]
     val = normalize_isolation_forest(raw_suspicion_score(modelo, b.X_val))
     teste = normalize_isolation_forest(raw_suspicion_score(modelo, b.X_test))
     return teste, float(np.percentile(val, 95))

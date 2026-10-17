@@ -59,7 +59,7 @@ RESULTS_PATH = os.path.join(HERE, "..", "results", "results_kfold_comparacao.jso
 
 # hiperparametros ja calibrados no split original
 # REUSADOS em todos os folds
-IF_PARAMS = {"n_estimators": 50, "contamination": 0.01}
+IF_PARAMS = {"n_estimators": 100, "max_samples": "auto"}
 AE_PARAM_GRID = {"hidden_cap": [8], "dropout": [0.0]}
 AE_EPOCHS, AE_PATIENCE = 100, 10
 
@@ -100,7 +100,7 @@ def main():
         X_val_s = scaler.transform(X_val)
         X_test_s = scaler.transform(X_test)
 
-        # --- Isolation Forest (hiperparametros reusados, sem grid search) ---
+        # --- Isolation Forest (valores do artigo original, sem grid search) ---
         if_calib = calibrate_isolation_forest(X_train, X_val, param_grid={
             k: [v] for k, v in IF_PARAMS.items()
         })

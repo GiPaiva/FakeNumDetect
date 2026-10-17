@@ -88,32 +88,33 @@ APLICABILIDADE_PATH = os.path.join(HERE, "..", "results", "results_aplicabilidad
 SEMENTES_PATH = os.path.join(HERE, "..", "results", "results_kfold_sementes.jsonl")
 SEMENTES = list(range(1, 11))  # validacao cruzada repetida: 10 sementes, diferentes da 42 do estudo principal
 
-# hiperparametros ja calibrados (results_isolation_forest.jsonl / results_autoencoder.jsonl),
-# reusados em todos os folds de cada dataset
+# hiperparametros reusados em todos os folds de cada dataset: Isolation Forest com os
+# valores do artigo original (DEFAULT_IF_PARAMS), autoencoder com a arquitetura de
+# results_autoencoder.jsonl
 CONFIGS = {
     "4_breastw": {
-        "if_params": {"n_estimators": 50, "contamination": 0.01},
+        "if_params": {"n_estimators": 100, "max_samples": "auto"},
         "ae_param_grid": {"hidden_cap": [8], "dropout": [0.0]},
         "ae_epochs": 100, "ae_patience": 10,
         "ae_sparsity_lambda": 0.01,  # Sparse AE, lambda de results_esparsidade_autoencoder.jsonl
         "n_splits": 10,
     },
     "AcademicAnomaly": {
-        "if_params": {"n_estimators": 100, "contamination": 0.01},
+        "if_params": {"n_estimators": 100, "max_samples": "auto"},
         "ae_param_grid": {"hidden_cap": [16], "dropout": [0.0]},
         "ae_epochs": 100, "ae_patience": 10,
         "ae_sparsity_lambda": 0.03,  # Sparse AE, lambda de results_esparsidade_autoencoder.jsonl
         "n_splits": 10,
     },
     "fakedata_real_experiment": {
-        "if_params": {"n_estimators": 50, "contamination": 0.05},
+        "if_params": {"n_estimators": 100, "max_samples": "auto"},
         "ae_param_grid": {"hidden_cap": [256], "dropout": [0.1]},
         "ae_epochs": 100, "ae_patience": 10,
         "ae_sparsity_lambda": 0.03,  # Sparse AE, lambda de results_esparsidade_autoencoder.jsonl
         "n_splits": 5,  # dataset pequeno (75 registros / 25 anomalias), ver docstring
     },
     "jarfraud_full_experiment_clean": {
-        "if_params": {"n_estimators": 500, "contamination": 0.005, "max_samples": 256},
+        "if_params": {"n_estimators": 100, "max_samples": "auto"},
         "ae_param_grid": {"hidden_cap": [32], "dropout": [0.1], "batch_size": [512]},
         "ae_epochs": 20, "ae_patience": 5,
         "ae_sparsity_lambda": 0.03,  # Sparse AE, lambda de results_esparsidade_autoencoder.jsonl

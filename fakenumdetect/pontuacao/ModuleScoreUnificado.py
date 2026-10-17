@@ -110,17 +110,17 @@ def normalize_p_value(p: np.ndarray) -> np.ndarray:
 
 
 def normalize_isolation_forest(score: np.ndarray) -> np.ndarray:
-    """Normaliza o score bruto do Isolation Forest (teoricamente em
-    [-1, 1], quanto maior mais suspeito) para 0-100: snorm = 50 x (s+1).
+    """Normaliza o score bruto do Isolation Forest (quanto maior mais
+    suspeito) para 0-100: snorm = 50 x (s+1).
 
-    NOTA HONESTA (validado com dado real, breastw): o `raw_suspicion_
-    score` do sklearn na pratica ocupa uma faixa bem mais estreita que
-    [-1,1] (observado: aprox. [-0.4, 0.15]), a formula ainda funciona
-    (e monotona, produz valores dentro de faixa razoavel), mas o score
-    unificado resultante fica com IF ocupando uma faixa mais comprimida
-    (aprox. 30-58) do que o teorico 0-100 sugere. Isso deve ser
-    reportado no TCC2, nao escondido. Aplica-se `np.clip` por seguranca
-    caso o score real extrapole [-1, 1].
+    Com contamination="auto" (padrao de calibrate_isolation_forest), o
+    score bruto e a(x) - 0,5, em que a(x), entre 0 e 1, e o score de
+    anomalia do artigo original (LIU; TING; ZHOU, 2008). O score
+    normalizado fica entre 25 e 75, e 50 corresponde a a(x) = 0,5, a
+    fronteira do artigo (acima dela, o registro tende a ser anomalo).
+    Na pratica a faixa e ainda mais estreita, porque a(x) raramente chega
+    perto de 0 ou 1; o IF ocupa uma faixa comprimida do 0-100, e isso e
+    reportado no TCC2. Aplica-se `np.clip` por seguranca.
     """
     score = np.asarray(score, dtype=float)
     return np.clip(50.0 * (score + 1.0), 0.0, 100.0)

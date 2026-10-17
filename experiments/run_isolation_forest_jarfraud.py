@@ -70,8 +70,7 @@ def main():
 
     calib = calibrate_isolation_forest(
         X_train, X_val,
-        param_grid={"n_estimators": [100, 200, 500], "contamination": [0.005, 0.01, 0.035],
-                    "max_samples": [256, 0.5, "auto"]},
+        param_grid=None,
     )
     print(f"Melhores hiperparametros: {calib['params']}")
     model = calib["model"]

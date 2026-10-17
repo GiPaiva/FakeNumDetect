@@ -88,7 +88,7 @@ def test_unified_score_end_to_end_real_data_breastw():
 
     if_calib = calibrate_isolation_forest(
         bundle.X_train, bundle.X_val,
-        param_grid={"n_estimators": [50, 100], "contamination": [0.01, 0.05]},
+        param_grid={"n_estimators": [50, 100]},
     )
     ae_calib = calibrate_autoencoder(
         X_train_scaled, X_val_scaled,
@@ -196,7 +196,7 @@ def test_calibrate_weights_real_data_breastw():
 
     if_calib_model = calibrate_isolation_forest(
         X[fold["train_idx"]], X[fold["val_idx"]],
-        param_grid={"n_estimators": [50], "contamination": [0.01]},
+        param_grid={"n_estimators": [50]},
     )
     if_scores_calib = raw_suspicion_score(if_calib_model["model"], X_calib)
     if_norm_calib = normalize_isolation_forest(if_scores_calib)
@@ -251,7 +251,7 @@ def _preparar_fold_calibracao_teste_breastw():
 
     if_calib_model = calibrate_isolation_forest(
         X[fold["train_idx"]], X[fold["val_idx"]],
-        param_grid={"n_estimators": [50], "contamination": [0.01]},
+        param_grid={"n_estimators": [50]},
     )
     if_norm_calib = normalize_isolation_forest(raw_suspicion_score(if_calib_model["model"], X_calib))
     if_norm_test = normalize_isolation_forest(raw_suspicion_score(if_calib_model["model"], X_test))

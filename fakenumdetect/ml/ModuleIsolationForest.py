@@ -21,8 +21,9 @@ def build_isolation_forest(n_estimators: int = 100, contamination="auto",
                              random_state: int = 42, **kwargs) -> IsolationForest:
     """Cria uma instancia do Isolation Forest (ainda nao treinada).
 
-    Parametros default sao os do scikit-learn; para calibrar contamination/
-    n_estimators empiricamente.
+    Parametros default sao os do scikit-learn, que sao os do artigo
+    original (LIU; TING; ZHOU, 2008): 100 arvores, subamostra de ate 256
+    registros por arvore e contamination="auto" (limiar interno 0,5).
     """
     return IsolationForest(
         n_estimators=n_estimators,
@@ -84,32 +85,47 @@ def raw_suspicion_score(model: IsolationForest, X) -> np.ndarray:
     return -model.decision_function(_as_2d(X))
 
 
+# Valores do artigo original (LIU; TING; ZHOU, 2008), que sao tambem os
+# padroes do scikit-learn: 100 arvores e subamostra de ate 256 registros
+# ("auto" = min(256, n)). contamination fica sempre "auto".
+DEFAULT_IF_PARAMS = {"n_estimators": 100, "max_samples": "auto"}
+
+
 def calibrate_isolation_forest(X_train, X_val, param_grid: dict = None,
                                 random_state: int = 42) -> dict:
-    """Grid search NAO-SUPERVISIONADO de hiperparametros do Isolation Forest.
+    """Treina o Isolation Forest com os valores do artigo original.
 
-    Aceita QUALQUER combinacao de hiperparametros do scikit-learn (ex.:
-    n_estimators, contamination, max_samples, max_features) via
-    param_grid, nao esta mais restrito a apenas duas chaves fixas.
+    Sem `param_grid`, usa DEFAULT_IF_PARAMS, sem busca: o treino e a
+    validacao do projeto so tem registros normais, e nenhum criterio sem
+    rotulos mede a deteccao. O criterio antigo (maior media do
+    decision_function na validacao) nao servia: decision_function =
+    score_samples - offset_, e offset_ e o percentil `contamination` dos
+    scores de treino; a media era maior sempre na menor contamination da
+    grade, e com o limiar no percentil 95 da validacao a contamination nao
+    muda nenhum registro de lado (F1 e PR-AUC identicos).
 
-    Como o split do projeto garante que treino E validacao so tem inliers
-    (nunca vemos anomalia antes do teste), nao ha como otimizar F1/PR-AUC
-    na validacao. O criterio usado aqui e o `decision_function` BRUTO do
-    scikit-learn (nao a versao normalizada de `anomaly_suspicion_score`):
-    escolhe-se a configuracao que maximiza a media do decision_function na
-    validacao, ou seja, a que classifica o dado conhecidamente normal
-    (validacao) como mais "normal" possivel, sem usar nenhuma label de
-    anomalia.
+    `contamination` NAO pode entrar em `param_grid` (ValueError): ela so
+    desloca todos os scores pela mesma constante. Com "auto", o offset e
+    fixo em -0,5, a constante do artigo original, e a normalizacao 0-100
+    do score unificado (50 x (s + 1)) deixa de depender da grade.
 
-    Retorna um dict com: 'model' (o melhor modelo, ja treinado no treino),
-    'params' (hiperparametros escolhidos), 'val_score' (media do
-    decision_function bruto na validacao, para o modelo escolhido).
+    Com uma grade de varias combinacoes (uso exploratorio), o criterio
+    continua o da maior media do decision_function na validacao, que
+    agora so compara score_samples (offset fixo), mas nao tem relacao
+    demonstrada com a deteccao.
+
+    Retorna um dict com: 'model' (ja treinado no treino), 'params'
+    (hiperparametros usados) e 'val_score' (media do decision_function
+    bruto na validacao).
     """
     if param_grid is None:
-        param_grid = {
-            "n_estimators": [50, 100, 200],
-            "contamination": [0.01, 0.05, 0.1],
-        }
+        param_grid = {k: [v] for k, v in DEFAULT_IF_PARAMS.items()}
+    if "contamination" in param_grid:
+        raise ValueError(
+            "contamination nao pode entrar no param_grid: ela so desloca todos os "
+            "scores (offset_) e nao muda a ordem dos registros; o modelo usa "
+            "contamination='auto' (offset fixo do artigo original)."
+        )
 
     X_train = _as_2d(X_train)
     X_val = _as_2d(X_val)

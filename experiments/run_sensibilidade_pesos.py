@@ -55,28 +55,29 @@ from fakenumdetect.pontuacao.ModuleScoreUnificado import (
 HERE = os.path.dirname(__file__)
 RESULTS_PATH = os.path.join(HERE, "..", "results", "results_sensibilidade_pesos.jsonl")
 
-# mesmos hiperparametros reusados nos outros experimentos (results_*.jsonl)
+# mesmos hiperparametros reusados nos outros experimentos (IF: DEFAULT_IF_PARAMS;
+# AE: results_autoencoder.jsonl)
 CONFIGS = {
     "4_breastw": {
-        "if_params": {"n_estimators": 50, "contamination": 0.01},
+        "if_params": {"n_estimators": 100, "max_samples": "auto"},
         "ae_param_grid": {"hidden_cap": [8], "dropout": [0.0]},
         "ae_epochs": 100, "ae_patience": 10,
         "ae_sparsity_lambda": 0.01,  # Sparse AE, lambda de results_esparsidade_autoencoder.jsonl
     },
     "AcademicAnomaly": {
-        "if_params": {"n_estimators": 100, "contamination": 0.01},
+        "if_params": {"n_estimators": 100, "max_samples": "auto"},
         "ae_param_grid": {"hidden_cap": [16], "dropout": [0.0]},
         "ae_epochs": 100, "ae_patience": 10,
         "ae_sparsity_lambda": 0.03,  # Sparse AE, lambda de results_esparsidade_autoencoder.jsonl
     },
     "fakedata_real_experiment": {
-        "if_params": {"n_estimators": 50, "contamination": 0.05},
+        "if_params": {"n_estimators": 100, "max_samples": "auto"},
         "ae_param_grid": {"hidden_cap": [256], "dropout": [0.1]},
         "ae_epochs": 100, "ae_patience": 10,
         "ae_sparsity_lambda": 0.03,  # Sparse AE, lambda de results_esparsidade_autoencoder.jsonl
     },
     "jarfraud_full_experiment_clean": {
-        "if_params": {"n_estimators": 500, "contamination": 0.005, "max_samples": 256},
+        "if_params": {"n_estimators": 100, "max_samples": "auto"},
         "ae_param_grid": {"hidden_cap": [32], "dropout": [0.1], "batch_size": [512]},
         "ae_epochs": 20, "ae_patience": 5,
         "ae_sparsity_lambda": 0.03,  # Sparse AE, lambda de results_esparsidade_autoencoder.jsonl

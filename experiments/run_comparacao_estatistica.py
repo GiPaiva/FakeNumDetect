@@ -83,7 +83,7 @@ def rodar_breastw():
 
     if_calib = calibrate_isolation_forest(
         bundle.X_train, bundle.X_val,
-        param_grid={"n_estimators": [50, 100, 200], "contamination": [0.01, 0.05, 0.1]},
+        param_grid=None,
     )
     ae_calib = calibrate_autoencoder(
         X_train_s, X_val_s,
@@ -116,7 +116,7 @@ def rodar_macrodata():
 
     if_calib = calibrate_isolation_forest(
         X_train_sub, X_pseudo_val,
-        param_grid={"n_estimators": [50, 100, 200], "contamination": [0.01, 0.05, 0.1]},
+        param_grid=None,
     )
     ae_calib = calibrate_autoencoder(
         X_train_sub_s, X_pseudo_val_s,
@@ -156,7 +156,7 @@ def rodar_fakedata():
 
     if_calib = calibrate_isolation_forest(
         X_train_sub, X_pseudo_val,
-        param_grid={"n_estimators": [50, 100, 200], "contamination": [0.05, 0.1, 0.2]},
+        param_grid=None,
     )
     ae_calib = calibrate_autoencoder(
         X_train_sub_s, X_pseudo_val_s,
@@ -194,8 +194,7 @@ def rodar_jarfraud():
 
     if_calib = calibrate_isolation_forest(
         X_train_s, X_val_s,
-        param_grid={"n_estimators": [100, 200, 500], "contamination": [0.005, 0.01, 0.035],
-                    "max_samples": [256, 0.5, "auto"]},
+        param_grid=None,
     )
     ae_calib = calibrate_autoencoder(
         X_train_s, X_val_s,

@@ -74,7 +74,7 @@ def _isolation_forest(bundle, testes):
     tr, va = split_train_for_pseudo_validation(len(bundle.train_idx), val_fraction=0.2, random_state=42)
     X_tr, X_va = bundle.X_train[tr], bundle.X_train[va]
     modelo = calibrate_isolation_forest(
-        X_tr, X_va, param_grid={"n_estimators": [50, 100, 200], "contamination": [0.05, 0.1, 0.2]})["model"]
+        X_tr, X_va, param_grid=None)["model"]
     limiar = float(np.percentile(raw_suspicion_score(modelo, X_va), 95))
     return {c: evaluate(bundle.y_test, raw_suspicion_score(modelo, X_te), threshold=limiar) for c, X_te in testes.items()}
 

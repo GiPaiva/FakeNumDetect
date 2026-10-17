@@ -152,7 +152,7 @@ def test_laudo_pela_api_e_no_relatorio(tmp_path):
     from fakenumdetect import FakeNumDetect
     from fakenumdetect.preprocessamento.ModuleLoaderADBench import load_adbench
     b = load_adbench(os.path.join(FIX, "4_breastw.npz"))
-    det = FakeNumDetect(parametros_if={"n_estimators": [50], "contamination": [0.01]},
+    det = FakeNumDetect(parametros_if={"n_estimators": [50]},
                         grade_ae={"hidden_cap": [8], "dropout": [0.0]}, sparsity_lambda=0.01, epocas=20,
                         n_sorteios=200).fit(b.X_train)
     res = det.detect(b.X_test)

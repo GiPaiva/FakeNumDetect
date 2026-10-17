@@ -31,7 +31,7 @@ def main():
 
     calib = calibrate_isolation_forest(
         bundle.X_train, bundle.X_val,
-        param_grid={"n_estimators": [50, 100, 200], "contamination": [0.01, 0.05, 0.1]},
+        param_grid=None,
     )
     print(f"Melhores hiperparametros: {calib['params']}")
     model = calib["model"]
