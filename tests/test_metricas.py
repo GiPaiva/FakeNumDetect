@@ -26,6 +26,23 @@ def test_evaluate_perfect_separation():
     assert result["specificity"] == 1.0
 
 
+def test_prevalencia_e_fpr():
+    # 6 registros, 2 fabricados -> prevalencia 1/3; 1 de 4 genuinos sinalizado -> FPR 1/4
+    r = evaluate([0, 0, 0, 0, 1, 1], [0.1, 0.9, 0.2, 0.3, 0.8, 0.95], threshold=0.5)
+    assert r["prevalence"] == pytest.approx(1 / 3)
+    assert r["fpr"] == pytest.approx(0.25)
+    assert r["fpr"] == pytest.approx(1 - r["specificity"])
+
+
+def test_pr_auc_aleatorio_fica_perto_da_prevalencia_com_dado_real():
+    """Por que a prevalencia acompanha o PR-AUC: notas sorteadas, sem
+    relacao com o rotulo, tem PR-AUC proximo da prevalencia (breastw, 35%)."""
+    y = load_adbench(os.path.join(os.path.dirname(__file__), "fixtures", "4_breastw.npz")).y
+    rng = np.random.default_rng(42)
+    pr = [evaluate(y, rng.random(len(y)), threshold=0.5)["pr_auc"] for _ in range(20)]
+    assert np.mean(pr) == pytest.approx(np.mean(y == 1), abs=0.03)
+
+
 def test_especificidade_conta_so_os_genuinos():
     # 4 genuinos, 1 sinalizado por engano -> especificidade 3/4; os 2 fabricados nao entram
     y_true = np.array([0, 0, 0, 0, 1, 1])

@@ -318,6 +318,7 @@ def rodar_dataset(nome_dataset, config=None, bundle=None, results_path=RESULTS_P
             "fold": fold_num,
             "n_test": f["n_test"],
             "n_anomalias_test": f["n_anomalias_test"],
+            "prevalencia_teste": m_if["prevalence"],
             "n_calibracao": f["n_calibracao"],
             "n_anomalias_calibracao": f["n_anomalias_calibracao"],
             "f1_isolation_forest": m_if["f1"],
@@ -338,7 +339,7 @@ def rodar_dataset(nome_dataset, config=None, bundle=None, results_path=RESULTS_P
             "coeficientes_brutos": pesos_info["coeficientes_brutos"],
             "semente": semente,
             **{f"{metrica}_{nome}": m[chave] for nome, m in metricas_fold.items()
-               for metrica, chave in (("mcc", "mcc"), ("especificidade", "specificity"))},
+               for metrica, chave in (("mcc", "mcc"), ("especificidade", "specificity"), ("fpr", "fpr"))},
             **({"metodos_unificado": ordem,
                 "n_colunas_benford_unificado": len(cols_benford)} if aplicabilidade else {}),
         })

@@ -48,7 +48,12 @@ def find_best_f1_threshold(y_true: np.ndarray, y_score: np.ndarray) -> tuple:
 
 
 def evaluate(y_true, y_score, threshold: Optional[float] = None) -> dict:
-    """Calcula Precision, Recall, F1, PR-AUC, MCC e especificidade.
+    """Calcula Precision, Recall, F1, PR-AUC, MCC, especificidade, FPR e a
+    prevalencia (fracao de anomalias em y_true).
+
+    A prevalencia e o PR-AUC esperado de um classificador aleatorio: so
+    compare F1 e PR-AUC entre conjuntos com prevalencias diferentes
+    olhando-a junto. FPR = 1 - especificidade (genuinos sinalizados).
 
     y_true: labels binarios (0=normal, 1=anomalia/fabricado).
     y_score: score de suspeicao continuo (quanto maior, mais suspeito).
@@ -86,6 +91,8 @@ def evaluate(y_true, y_score, threshold: Optional[float] = None) -> dict:
         "pr_auc": pr_auc,
         "mcc": float(mcc),
         "specificity": specificity,
+        "fpr": 1.0 - specificity,
+        "prevalence": float(np.mean(y_true == 1)),
         "threshold_used": float(threshold_used),
         "threshold_source": threshold_source,
         "n": len(y_true),
