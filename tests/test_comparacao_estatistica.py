@@ -157,6 +157,28 @@ def test_wilcoxon_paired_datasets_warns_even_with_larger_n():
     assert "pode atingir signific" in result["aviso_poder_estatistico"].lower()
 
 
+@pytest.mark.parametrize("n, alternative, significativo, n_minimo", [
+    (5, "two-sided", False, 6),   # 2 * 0,5^5 = 0,0625
+    (6, "two-sided", True, 6),    # 2 * 0,5^6 = 0,03125
+    (4, "greater", False, 5),     # 0,5^4 = 0,0625
+    (5, "greater", True, 5),      # 0,5^5 = 0,03125
+])
+def test_wilcoxon_paired_aviso_segue_o_tipo_do_teste(n, alternative, significativo, n_minimo):
+    # b > a em todos os pares, sem empates: o p-valor exato do scipy e o
+    # piso teorico, e o aviso precisa anunciar esse mesmo piso
+    values_a = [0.5] * n
+    values_b = [0.5 + 0.01 * (i + 1) for i in range(n)]
+    result = wilcoxon_paired_datasets(values_a, values_b, alternative=alternative)
+    piso = result["min_p_valor_possivel_com_este_n"]
+    assert result["p_valor"] == pytest.approx(piso, abs=1e-9)
+    aviso = result["aviso_poder_estatistico"]
+    assert "datasets" not in aviso and f"n={n} pares" in aviso
+    if significativo:
+        assert piso < 0.05 and "pode atingir signific" in aviso
+    else:
+        assert piso > 0.05 and f"n >= {n_minimo}" in aviso
+
+
 # ---------------------------------------------------------------------------
 # bootstrap_paired_values -- bootstrap sobre lista pequena de valores
 # (ex.: F1 de folds de CV), protocolo especificado no TCC1

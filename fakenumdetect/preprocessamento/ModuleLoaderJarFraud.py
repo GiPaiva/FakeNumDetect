@@ -1,7 +1,7 @@
 """
 ModuleLoaderJarFraud.py
 
-Loader para o dataset JarFraud (Bao, Ke, Li, Yu & Zhang, 2020) --
+Loader para o dataset JarFraud (Bao, Ke, Li, Yu & Zhang, 2020),
 dados contabeis por empresa-ano (COMPUSTAT, 1991-2014), com fraudes
 conhecidas (AAER da SEC).
 

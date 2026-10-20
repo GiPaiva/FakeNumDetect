@@ -12,17 +12,19 @@ Fase 2 do TCC2:
    pareamento). Produz media da diferenca, IC 95% (percentil) e um
    p-valor aproximado (proporcao de reamostragens em que o sinal da
    diferenca se inverte). n aqui e o numero de registros de teste do
-   dataset -- tipicamente grande, poder estatistico adequado.
+   dataset, tipicamente grande, poder estatistico adequado.
 
-2) WILCOXON PAREADO ENTRE DATASETS: compara os dois metodos usando UMA
-   metrica-resumo por dataset (ex.: PR-AUC final de cada um nos 4
-   datasets do projeto). n aqui e o NUMERO DE DATASETS (4), nao o numero
-   de registros -- poder estatistico e muito baixo por desenho. Com
-   n=4, o menor p-valor bicaudal exato possivel e 2^(1-4) = 0.125,
-   ou seja, o teste NUNCA pode dar significativo a alfa=0.05, mesmo se
-   um metodo vencer nos 4 datasets. Isso e reportado explicitamente no
+2) WILCOXON PAREADO: compara os dois metodos usando UMA metrica-resumo
+   por par (o par pode ser um dataset, um fold ou um fold de uma
+   semente; ex.: PR-AUC de cada um nos 4 datasets do projeto). n aqui e
+   o NUMERO DE PARES, nao o numero de registros, com poucos pares, o
+   poder estatistico e muito baixo por desenho. Com n=4, o menor
+   p-valor bicaudal exato possivel e 2^(1-4) = 0.125, ou seja, o teste
+   NUNCA pode dar significativo a alfa=0.05, mesmo se um metodo vencer
+   nos 4 pares. O bicaudal so pode chegar a 0.05 com n >= 6, e o
+   unicaudal, com n >= 5. Isso e reportado explicitamente no
    resultado (campo `aviso_poder_estatistico`) para nao ser confundido
-   com "nao ha diferenca entre os metodos" -- e apenas "nao ha dados
+   com "nao ha diferenca entre os metodos", e apenas "nao ha dados
    suficientes para esse teste especifico detectar uma diferenca".
 
 As duas camadas respondem perguntas diferentes: (1) e especifica de um
@@ -48,7 +50,7 @@ def _metric_value(y_true, score, metric: str, threshold: Optional[float]) -> flo
         if threshold is None:
             raise ValueError(
                 "metric='f1' exige threshold fixo (decidido na validacao) "
-                "para cada metodo -- ver aviso de leakage em ModuleMetricas."
+                "para cada metodo, ver aviso de leakage em ModuleMetricas."
             )
         return evaluate(y_true, score, threshold=threshold)["f1"]
     raise ValueError(f"metric deve ser 'pr_auc' ou 'f1', recebido: {metric!r}")
@@ -75,7 +77,7 @@ def bootstrap_paired_metric_diff(
     ci: nivel do intervalo de confianca (ex.: 0.95 -> IC 95%).
 
     Reamostragens em que y_true reamostrado fica com uma unica classe sao
-    descartadas (PR-AUC/F1 nao sao definidos nesse caso) -- isso e raro,
+    descartadas (PR-AUC/F1 nao sao definidos nesse caso), isso e raro,
     mas pode acontecer em datasets com poucas anomalias (ex.: JarFraud).
     O numero de reamostragens validas usadas e reportado em
     `n_bootstrap_validos`.
@@ -98,7 +100,7 @@ def bootstrap_paired_metric_diff(
         idx = rng.integers(0, n, size=n)
         y_resampled = y_true[idx]
         if len(np.unique(y_resampled)) < 2:
-            continue  # reamostragem sem as duas classes -- descartada
+            continue  # reamostragem sem as duas classes, descartada
         try:
             val_a = _metric_value(y_resampled, score_a[idx], metric, threshold_a)
             val_b = _metric_value(y_resampled, score_b[idx], metric, threshold_b)
@@ -210,14 +212,17 @@ def wilcoxon_paired_datasets(
     dataset_names: Optional[Sequence[str]] = None,
     alternative: str = "two-sided",
 ) -> dict:
-    """Wilcoxon signed-rank pareado por DATASET, comparando duas listas de
-    valores de uma metrica-resumo (ex.: PR-AUC de metodo_a e metodo_b em
-    cada um dos 4 datasets do projeto, na mesma ordem).
+    """Wilcoxon signed-rank pareado, comparando duas listas de valores de
+    uma metrica-resumo, um valor por par, na mesma ordem (ex.: PR-AUC de
+    metodo_a e metodo_b em cada um dos 4 datasets do projeto, ou em cada
+    fold da validacao cruzada). O nome da funcao vem do primeiro uso, com
+    um par por dataset; a chave "n_datasets" do resultado conta os pares.
 
     Inclui tamanho de efeito (rank-biserial pareado) e um aviso explicito
-    sobre o poder estatistico dado o n (numero de datasets), ja que com
-    poucos datasets o teste pode ser estruturalmente incapaz de detectar
-    significancia (ver docstring do modulo).
+    sobre o poder estatistico dado o n (numero de pares), ja que com
+    poucos pares o teste pode ser estruturalmente incapaz de detectar
+    significancia (ver docstring do modulo). O piso do p-valor e o n
+    minimo do aviso seguem `alternative` (bilateral ou unilateral).
     """
     values_a = np.asarray(values_a, dtype=float)
     values_b = np.asarray(values_b, dtype=float)
@@ -232,9 +237,16 @@ def wilcoxon_paired_datasets(
 
     diffs = values_b - values_a
 
-    # menor p-valor bicaudal exato POSSIVEL com n pares, sem empates/zeros
-    # (todas as diferencas no mesmo sentido): 2 * (1/2)^n
-    min_p_possivel = min(1.0, 2 * (0.5 ** n))
+    # menor p-valor exato POSSIVEL com n pares, sem empates/zeros (todas
+    # as diferencas no mesmo sentido): 2 * (1/2)^n no bicaudal e (1/2)^n
+    # no unicaudal; n_minimo e o menor n em que esse piso chega a 0.05
+    bicaudal = alternative == "two-sided"
+    fator = 2.0 if bicaudal else 1.0
+    min_p_possivel = min(1.0, fator * (0.5 ** n))
+    n_minimo = 1
+    while fator * (0.5 ** n_minimo) > 0.05:
+        n_minimo += 1
+    tipo = "bicaudal" if bicaudal else "unicaudal"
 
     if np.all(diffs == 0):
         # scipy levanta erro se todas as diferencas forem zero
@@ -246,15 +258,15 @@ def wilcoxon_paired_datasets(
     effect_size = _rank_biserial_effect_size(diffs)
 
     aviso = (
-        f"n={n} datasets (pares) -- poder estatístico insuficiente por "
-        f"desenho. Menor p-valor bicaudal exato possível com esse n é "
-        f"{min_p_possivel:.4f} -- ou seja, mesmo que um método vença em "
-        f"TODOS os {n} datasets, o teste não pode atingir significância a "
-        f"alfa=0.05 (precisaria de n >= 5). Resultado deve ser lido como "
+        f"n={n} pares -- poder estatístico insuficiente por desenho. Menor "
+        f"p-valor {tipo} exato possível com esse n é {min_p_possivel:.4f} "
+        f"-- ou seja, mesmo que um método vença em TODOS os {n} pares, o "
+        f"teste não pode atingir significância a alfa=0.05 (o {tipo} "
+        f"precisaria de n >= {n_minimo}). Resultado deve ser lido como "
         "tamanho de efeito + direção, não como evidência de significância "
         "estatística."
     ) if min_p_possivel > 0.05 else (
-        f"n={n} datasets (pares). Poder estatístico limitado, mas o teste "
+        f"n={n} pares. Poder estatístico limitado, mas o teste {tipo} "
         f"pode atingir significância a alfa=0.05 (piso possível: {min_p_possivel:.4f})."
     )
 

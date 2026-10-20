@@ -95,7 +95,7 @@ Para medir a cobertura de testes da biblioteca (linhas e ramos):
 python -m pytest -q --cov=fakenumdetect --cov-branch --cov-report=term-missing
 ```
 
-Cobertura atual: 97% (350 testes, medida com o comando acima).
+Cobertura atual: 97% (354 testes, medida com o comando acima).
 
 ## Exemplos de uso
 

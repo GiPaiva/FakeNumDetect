@@ -7,10 +7,10 @@ distribuicao uniforme esperada (cada digito 0-9 com probabilidade 10%).
 
 Fundamentacao: para distribuicoes continuas "bem comportadas" (funcao de
 distribuicao absolutamente continua), o ultimo digito de medicoes tende
-a ser aproximadamente uniforme (resultado formal, nao so heuristico -- ver
+a ser aproximadamente uniforme (resultado formal, nao so heuristico, ver
 referencia). Desvios sistematicos da uniformidade (ex.: excesso de
 digitos 0 e 5) sao um indicio classico de arredondamento, estimativa ou
-fabricacao de dados -- o chamado "round number bias" ou "preferencia por
+fabricacao de dados, o chamado "round number bias" ou "preferencia por
 numeros redondos", bem documentado na literatura de psychological pricing
 e auditoria contabil.
 
@@ -20,7 +20,7 @@ estabelecido para este teste especifico (o Nigrini, 2012, Table 7.1,
 cobre 1o digito, 2o digito e primeiros-dois-digitos de Benford, nao o
 ultimo digito uniforme). Por isso este modulo reporta as metricas (MAD,
 qui-quadrado, p-valor, excesso de numeros redondos) sem classificar
-automaticamente como "suspeito"/"normal" -- essa interpretacao fica para
+automaticamente como "suspeito"/"normal", essa interpretacao fica para
 uma etapa posterior (comparacao entre datasets, ou o score unificado).
 
 Referencia:
