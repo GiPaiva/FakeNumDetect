@@ -30,7 +30,9 @@ A FakeNumDetect trabalha em **dois níveis**:
 1. **Por registro (linha):** o score de suspeição unificado combina Isolation Forest, Sparse Autoencoder e um score de Benford por registro. Responde *quais linhas* são suspeitas.
 2. **Por coluna:** Benford e terminação de dígitos são aplicados a cada coluna, com correção para múltiplas comparações. Responde *quais colunas* parecem ter valores fabricados.
 
-GRIM e SPRITE ficam disponíveis como funções independentes: eles verificam médias e desvios-padrão **reportados** (por exemplo, numa tabela de um artigo), e não dados brutos. Com as médias publicadas em três artigos de pizza do Cornell Food and Brand Lab, o GRIM concordou com o julgamento de especialistas (van der Zee, Anaya e Brown, 2017) em 96 de 97 médias, e o SPRITE recusou os 13 desvios-padrão que eles apontaram como impossíveis.
+GRIM e SPRITE ficam disponíveis como funções independentes: eles verificam médias e desvios-padrão **reportados** (por exemplo, numa tabela de um artigo), e não dados brutos. Com as médias publicadas em três artigos de pizza do Cornell Food and Brand Lab, o GRIM concordou com o julgamento de especialistas (van der Zee, Anaya e Brown, 2017) em 96 de 97 médias, e o SPRITE recusou os 13 desvios-padrão que eles apontaram como impossíveis. Num cenário sintético com verdade matemática conhecida (escala de 1 a 5, n de 10 a 50), nenhum dos 400 casos honestos foi acusado, e as duas técnicas pegaram todas as 170 estatísticas retocadas à mão que ficaram impossíveis (85% das 200 simuladas).
+
+A terminação de dígitos também tem um score por registro (`terminacao_record_suspicion_score`), que compara o último dígito de cada valor com a frequência observada nos dados de referência. Ele não entra no score unificado; foi avaliado à parte e só ajudou nos dados do seguro (ver Principais resultados).
 
 ## Estrutura do repositório
 
@@ -43,12 +45,15 @@ FakeNumDetect/
 │   ├── pontuacao/            # score de suspeição unificado e ensembles
 │   ├── avaliacao/            # métricas, comparação estatística, correção de múltiplas comparações
 │   ├── relatorio/            # geração do relatório em HTML
-│   └── api/                  # classe FakeNumDetect (fit, detect, report)
+│   ├── api/                  # classe FakeNumDetect (fit, detect, report)
+│   └── ModuleExcecoes.py     # erros com nome próprio da biblioteca
 ├── tests/                    # testes automatizados (pytest), com dados reais em tests/fixtures/
-├── experiments/              # scripts que reproduzem os experimentos do TCC2
+├── experiments/              # scripts que reproduzem os experimentos do TCC2 (e o download verificado dos dados)
 ├── exemplos/                 # notebook de uso (Google Colab ou Jupyter)
 ├── results/                  # resultados dos experimentos (.jsonl)
-├── requirements.txt
+├── .github/workflows/        # integração contínua (testes e cobertura mínima de 90%)
+├── pyproject.toml            # empacotamento da biblioteca (versões mínimas)
+├── requirements.txt          # ambiente exato dos resultados (versões fixas)
 └── README.md
 ```
 
@@ -76,6 +81,8 @@ source venv/bin/activate      # Windows: venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
+O `requirements.txt` fixa as versões exatas do ambiente em que os testes e os resultados de `results/` foram gerados (Python 3.13.7), incluindo o PyOD, usado só num experimento. O `pyproject.toml`, usado por `pip install fakenumdetect`, aceita versões mais novas, para a biblioteca não entrar em conflito com outros pacotes do projeto de quem a usa.
+
 Para rodar os testes:
 
 ```bash
@@ -88,7 +95,7 @@ Para medir a cobertura de testes da biblioteca (linhas e ramos):
 python -m pytest -q --cov=fakenumdetect --cov-branch --cov-report=term-missing
 ```
 
-Cobertura atual: 98% (308 testes).
+Cobertura atual: 97% (350 testes, medida com o comando acima).
 
 ## Exemplos de uso
 
@@ -110,11 +117,11 @@ print(res.colunas["colunas_suspeitas"])     # []
 det.report(res, "relatorio.html")
 ```
 
-- `fit(X)` recebe dados de referência que você acredita serem **genuínos** (matriz ou `DataFrame`, sem valores ausentes). Ele calibra o Isolation Forest e o Sparse Autoencoder, a normalização de cada técnica e o limiar (percentil 95 do score unificado numa parte da referência separada para validação).
+- `fit(X)` recebe dados de referência que você acredita serem **genuínos** (matriz ou `DataFrame`, sem valores ausentes). Ele treina o Isolation Forest (com os valores do artigo original: 100 árvores, subamostra de até 256 registros e `contamination="auto"`) e o Sparse Autoencoder, a normalização de cada técnica e o limiar (percentil 95 do score unificado numa parte da referência separada para validação).
 - Por padrão, as técnicas são combinadas pela **média simples**. Se você tiver dados rotulados (1 = fabricado, com as duas classes), `fit(X, X_cal=..., y_cal=...)` calibra os pesos por regressão logística.
 - `detect(X)` devolve `registros` (um `DataFrame` com o mesmo índice da entrada), `limiar`, `colunas` (análise por coluna) e, com `colunas_comparaveis=[["col_a", "col_b"]]`, `arredondamento` (consistência do arredondamento entre essas colunas).
 - `report(res, caminho)` gera o relatório em HTML.
-- `res.laudo["tabela"]`: o **laudo do lote** com as 7 técnicas. Cada uma diz quanto suspeita do lote inteiro (0 a 100) ou por que não se aplica, e a linha "Juntas" combina as que opinaram (correção de Simes). GRIM e SPRITE entram com `det.detect(dados, estatisticas_publicadas=tabela)` (colunas `media`, `n`, `dp`, `minimo`, `maximo`; média e DP como texto). Dois botões de 0 a 5: `confianca_referencia` (5 = comparar com os dados de referência; 0 = com a Lei de Benford e finais uniformes) e `rigor` (5 = aceita 5% de alarme falso; 0 = 0,1%). Escolha os dois antes de olhar o resultado. No experimento (`run_laudo.py`), o laudo separou sem erro a fabricação real do seguro, mas não superou a melhor técnica individual nas fabricações simuladas do JarFraud.
+- `res.laudo["tabela"]`: o **laudo do lote** com as 7 técnicas. Cada uma diz quanto suspeita do lote inteiro (0 a 100) ou por que não se aplica, e a linha "Juntas" combina as que opinaram (correção de Simes). GRIM e SPRITE entram com `det.detect(dados, estatisticas_publicadas=tabela)` (colunas `media`, `n`, `dp`, `minimo`, `maximo`; média e DP como texto). Dois botões de 0 a 5: `confianca_referencia` (5 = comparar com os dados de referência; 0 = com a Lei de Benford e finais uniformes) e `rigor` (5 = aceita 5% de alarme falso; 0 = 0,1%). Escolha os dois antes de olhar o resultado. No experimento (`run_laudo.py`), o laudo separou sem erro a fabricação real do seguro, mas não superou a melhor técnica individual nas fabricações simuladas do JarFraud e, com valores inventados, ficou significativamente abaixo do teste de Benford.
 - Erros de dado têm nome próprio (`EmptyDataError`, `InsufficientDataError`, `InvalidDataTypeError`, `BenfordInapplicableError`, `NoApplicableTechniqueError`), importáveis de `fakenumdetect`. Todos herdam de `FakeNumDetectError` (e de `ValueError`): `except FakeNumDetectError` trata qualquer problema no dado.
 - Opcional: `FakeNumDetect(regras_aplicabilidade=True)` tira da nota por registro as técnicas que não se aplicam ao tipo de dado (regra do TCC1): o Benford só usa as colunas cujos números variam pelo menos 2 ordens de grandeza, e o Autoencoder exige 2 colunas ou mais. O resultado informa as técnicas usadas e as excluídas (`res.tecnicas`), e o relatório também. Na validação cruzada, a regra não melhorou a nota em nenhum dos 4 datasets e piorou a média ponderada no AcademicAnomaly; por isso é opção, e não padrão.
 
@@ -197,12 +204,7 @@ O relatório é salvo em `results/relatorios/`.
 
 O dataset do seguro é o único com **fabricação real e verdade conhecida por coluna**: o artigo foi retratado em 2021, e o Data Colada mostrou quais valores foram fabricados (a fonte do Excel separa os registros originais das cópias). Ele é uma validação à parte e não entra no Friedman nem na correção múltipla do estudo principal. Baixe `DrivingdataAll with font.xlsx` de https://researchbox.org/336 para `datasets/seguro_shu2012/`.
 
-FakeData e JarFraud são baixados das fontes oficiais com:
-
-```bash
-python experiments/run_comparacao_estatistica.py fakedata_real_experiment
-python experiments/run_comparacao_estatistica.py jarfraud_full_experiment_clean
-```
+FakeData e JarFraud são baixados das fontes oficiais automaticamente, na primeira vez em que um experimento precisa deles (`experiments/ModuleCacheDados.py`). Antes de reaproveitar o arquivo da pasta temporária, o script confere o SHA-256 com o dos arquivos que geraram `results/`: se o arquivo estiver incompleto, ele é baixado de novo; se o arquivo de origem tiver mudado, o script para com erro, em vez de rodar com outro dado.
 
 ## Reproduzindo os experimentos
 
@@ -210,22 +212,27 @@ Os scripts gravam resultados em `results/*.jsonl` **acrescentando linhas**. Para
 
 1. Divisão única: `run_isolation_forest_<dataset>.py` e `run_autoencoder_<dataset>.py`
 2. Escolha da esparsidade do autoencoder: `run_escolha_esparsidade.py <dataset>`
-3. Validação cruzada: `run_kfold_comparacao.py <dataset>` para os 4 datasets e depois `run_kfold_comparacao.py friedman` e `run_kfold_comparacao.py correcao` (Benjamini-Hochberg e Bonferroni sobre as 32 comparações) Regra de aplicabilidade por registro (opcional): `run_kfold_comparacao.py aplicabilidade <dataset>` para os 4 datasets e depois `run_kfold_comparacao.py resumo_aplicabilidade`.
+3. Validação cruzada: `run_kfold_comparacao.py <dataset>` para os 4 datasets e depois `run_kfold_comparacao.py friedman` e `run_kfold_comparacao.py correcao` (Benjamini-Hochberg e Bonferroni sobre as 32 comparações) Regra de aplicabilidade por registro (opcional): `run_kfold_comparacao.py aplicabilidade <dataset>` para os 4 datasets e depois `run_kfold_comparacao.py resumo_aplicabilidade`. Validação cruzada repetida com 10 sementes (F1, PR-AUC, MCC e especificidade): `run_kfold_comparacao.py sementes <dataset>` para os 4 datasets e depois `run_kfold_comparacao.py resumo_sementes`.
 4. Sensibilidade (usam os pesos do passo 3): `run_sensibilidade_pesos.py <dataset>` e `run_sensibilidade_limiar.py <dataset>`; sensibilidade do autoencoder à contaminação do treino: `run_sensibilidade_contaminacao_ae.py <dataset>` e, em seguida, as estratégias de mitigação: `run_mitigacao_contaminacao_ae.py <dataset>` (só `4_breastw` e `AcademicAnomaly`)
-5. Análise por coluna: `run_analise_colunas.py descritivo`, `run_analise_colunas.py injecao` e `run_analise_colunas.py z` (estatística Z por dígito); checagem do artefato de precisão do FakeData: `run_artefato_precisao_fakedata.py`
+5. Análise por coluna: `run_analise_colunas.py descritivo`, `run_analise_colunas.py injecao` e `run_analise_colunas.py z` (estatística Z por dígito); aplicabilidade das 7 técnicas em cada base: `run_analise_colunas.py tecnicas`; checagem do artefato de precisão do FakeData: `run_artefato_precisao_fakedata.py`
 6. Relatório de exemplo (usa os pesos do passo 3): `run_relatorio_exemplo.py <dataset>`
 7. Validação com fabricação real (seguro): `run_seguro_shu2012.py colunas` e `run_seguro_shu2012.py registro`; consistência do arredondamento: `run_consistencia_arredondamento.py seguro`, `alarme_falso` e `poder`
 8. GRIM e SPRITE com estatísticas publicadas: `run_grim_sprite_pizza.py` (lê `tests/fixtures/grim_pizza_wansink.csv`, não precisa baixar nada)
 9. Laudo do lote com as 7 técnicas: `run_laudo.py seguro` e `run_laudo.py jarfraud`
+10. Terminação de dígitos por registro: `run_terminacao_registro.py <dataset>` (aceita também `shu2012`) e depois `run_terminacao_registro.py resumo`
+11. GRIM e SPRITE em cenário sintético: `run_grim_sprite_sintetico.py` (não precisa baixar nada)
+12. Custo do critério de escolha da arquitetura do autoencoder: `run_sensibilidade_arquitetura_ae.py <dataset>` para os 4 datasets e depois `run_sensibilidade_arquitetura_ae.py resumo`
+13. Referências de comparação (acaso, z-score e PyOD) nos mesmos folds: `run_baselines.py <dataset>` para os 4 datasets, `run_baselines.py pyod_ae <dataset>` (autoencoder do PyOD), `run_baselines.py temporal` (JarFraud com divisão temporal) e depois `run_baselines.py resumo`. O PyOD só é usado nesse experimento e não é dependência da biblioteca (está no `requirements.txt`, mas não no `pyproject.toml`)
 
 Os nomes de dataset aceitos são `4_breastw`, `AcademicAnomaly`, `fakedata_real_experiment` e `jarfraud_full_experiment_clean`.
 
 ## Principais resultados até agora
 
 - Nenhuma técnica isolada funciona bem em todos os domínios: o F1 médio da melhor técnica vai de cerca de 0,93 (breastw) a 0,03 (JarFraud).
-- O score unificado ponderado teve o maior F1 médio em 2 dos 4 datasets e empatou com a melhor técnica em um terceiro, mas **não superou a melhor técnica individual com significância estatística** em nenhum deles. A hipótese central do TCC recebe apoio parcial, e não confirmação.
+- O score unificado ponderado teve o maior F1 médio em 2 dos 4 datasets e ficou ligeiramente abaixo da melhor técnica nos outros 2, mas **não superou a melhor técnica individual com significância estatística** em nenhum deles. No nível de registro, a hipótese central do TCC recebe apoio parcial, e não confirmação. A conclusão se manteve ao repetir a validação cruzada com 10 sementes.
 - A forma de combinar importa: a média ponderada com pesos calibrados foi melhor que a média simples em todos os datasets.
 - Na análise por coluna, as regras de aplicabilidade evitam que 100% das colunas sejam sinalizadas por serem de um tipo inadequado, e o critério combinado de p-valor e MAD reduz os falsos positivos para menos de 10%.
+- A terminação de dígitos por registro só se aplica a dados com valores grandes (≥ 1000). Nos dados do seguro, onde o sinal da fabricação é a falta do arredondamento humano, ela separou os registros fabricados acima do acaso (PR-AUC 0,334 contra 0,250); no JarFraud, a diferença foi irrelevante, e no breastw e no FakeData ela não se aplica.
 
 A discussão completa, com tabelas e limitações, está no texto do TCC2.
 
@@ -237,7 +244,12 @@ A discussão completa, com tabelas e limitações, está no texto do TCC2.
 - Fabricações pequenas (poucos por cento dos valores de uma coluna) são difíceis de detectar pelos testes de dígitos.
 - O SPRITE é uma busca heurística: "não encontrei uma amostra" é indício, e não prova. Nos artigos de pizza, ele não encontrava amostra para um desvio-padrão que uma verificação exata mostrou ser possível; a causa era um defeito no sorteio da busca, já corrigido, e agora ele encontra amostra para os 34 desvios-padrão possíveis. O GRIM arredonda empates exatos (como 2,675) para cima ou para o par, e por isso acusa uma média que os especialistas, mais conservadores, aceitaram.
 - Uma coluna inteiramente inventada com valores uniformes pode ser declarada "não aplicável" para Benford e escapar da análise por coluna.
-- Os hiperparâmetros dos modelos foram calibrados uma vez e reutilizados em todos os folds da validação cruzada.
+- Na divisão única, a prevalência do teste fica acima da prevalência da base (todas as anomalias vão para o teste), o que infla F1 e PR-AUC; as comparações entre técnicas usam a validação cruzada, que preserva a prevalência.
+- Um z-score univariado igualou o score combinado no FakeData, e, no JarFraud com divisão temporal (treino até 2001, teste de 2003 a 2008), nenhuma técnica superou o acaso (`run_baselines.py`).
+- O autoencoder padrão do PyOD superou o autoencoder da FakeNumDetect nas 4 bases e, sozinho, igualou ou superou o score combinado no AcademicAnomaly e no FakeData; a revisão do autoencoder fica como trabalho futuro.
+- No FakeData, a validação de cada fold tem só 4 registros, e o limiar no percentil 95 fica instável; ali, o PR-AUC é a métrica confiável.
+- A arquitetura e a esparsidade do autoencoder foram calibradas uma vez e reutilizadas em todos os folds da validação cruzada. O Isolation Forest usa os valores do artigo original (100 árvores, subamostra de até 256 registros); uma versão anterior escolhia esses valores e a `contamination` por um critério sem relação com a detecção, e a troca não mudou nenhuma conclusão.
+- A arquitetura do autoencoder é escolhida pela menor perda de reconstrução na validação, critério que não mede a detecção e tende a premiar redes maiores. Com as grades usadas, o custo foi desprezível: a diferença média de PR-AUC para a melhor arquitetura da grade ficou abaixo de 0,005 nos 4 datasets (`run_sensibilidade_arquitetura_ae.py`).
 - O autoencoder pode ser muito sensível a registros fabricados que entrem no treino: no AcademicAnomaly, 5% de contaminação derrubou o F1 em 36,5%. As mitigações previstas no TCC1 (mais regularização e ensemble de autoencoders por votação majoritária, disponível em `treinar_ensemble_autoencoders`) foram testadas e não resolveram o problema: nenhuma superou o autoencoder original com o treino contaminado. O aparamento iterativo do treino (`treinar_autoencoder_aparado`, fora do TCC1) foi o melhor com 5% de contaminação (F1 0,453 contra 0,392), mas também ficou longe do critério, porque remove cerca de 9% do treino mesmo quando ele está limpo e custa desempenho no caso sem contaminação (F1 0,617 para 0,491).
 
 ## Autora

@@ -16,7 +16,6 @@ Resultado documentado nesta execucao (referencia, para comparacao):
 
 import os
 import sys
-import urllib.request
 
 import numpy as np
 
@@ -27,21 +26,12 @@ from fakenumdetect.preprocessamento.ModuleDatasetBundle import split_train_for_p
 from fakenumdetect.ml.ModuleIsolationForest import calibrate_isolation_forest, raw_suspicion_score
 from fakenumdetect.avaliacao.ModuleMetricas import evaluate, find_best_f1_threshold, append_result_to_jsonl
 
-DATA_URL = (
-    "https://raw.githubusercontent.com/MSBradshaw/FakeData/master/"
-    "Data/Random-Data-Set/CNA-100/test_cna_random1.csv"
-)
-import tempfile
-LOCAL_PATH = os.path.join(tempfile.gettempdir(), "fakedata_real_experiment.csv")
+from ModuleCacheDados import obter_fakedata
 RESULTS_PATH = os.path.join(os.path.dirname(__file__), "..", "results", "results_isolation_forest.jsonl")
 
 
 def main():
-    if not os.path.exists(LOCAL_PATH):
-        print(f"Baixando {DATA_URL} ...")
-        urllib.request.urlretrieve(DATA_URL, LOCAL_PATH)
-
-    bundle = load_fakedata(LOCAL_PATH)
+    bundle = load_fakedata(obter_fakedata())
     print(f"Dataset: {bundle.name} | X shape: {bundle.X.shape}")
     print(f"Treino: {len(bundle.train_idx)} | Teste: {len(bundle.test_idx)} "
           f"({(bundle.y_test == 1).sum()} fabricados)")

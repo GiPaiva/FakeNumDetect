@@ -29,13 +29,13 @@ Uso:
 
 import os
 import sys
-import tempfile
 
 import numpy as np
 from sklearn.preprocessing import StandardScaler
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+from ModuleCacheDados import obter_fakedata, obter_jarfraud_limpo
 from fakenumdetect.preprocessamento.ModuleLoaderADBench import load_adbench
 from fakenumdetect.preprocessamento.ModuleLoaderMacrOData import load_macrodata
 from fakenumdetect.preprocessamento.ModuleLoaderFakeData import load_fakedata
@@ -117,11 +117,9 @@ def _carregar_bundle(nome_dataset):
         fixture = os.path.join(HERE, "..", "tests", "fixtures", "AcademicAnomaly.npz")
         return load_macrodata(fixture)
     if nome_dataset == "fakedata_real_experiment":
-        local_path = os.path.join(tempfile.gettempdir(), "fakedata_real_experiment.csv")
-        return load_fakedata(local_path)
+        return load_fakedata(obter_fakedata())
     if nome_dataset == "jarfraud_full_experiment_clean":
-        local_path = os.path.join(tempfile.gettempdir(), "jarfraud_full_experiment_clean.csv")
-        return load_jarfraud(local_path)
+        return load_jarfraud(obter_jarfraud_limpo())
     raise ValueError(f"Dataset desconhecido: {nome_dataset}")
 
 

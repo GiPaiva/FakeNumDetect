@@ -26,10 +26,8 @@ Resultado documentado nesta execucao (referencia, para comparacao):
 
 import os
 import sys
-import urllib.request
 
 import numpy as np
-import pandas as pd
 from sklearn.preprocessing import StandardScaler
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
@@ -38,27 +36,12 @@ from fakenumdetect.preprocessamento.ModuleLoaderJarFraud import load_jarfraud
 from fakenumdetect.ml.ModuleIsolationForest import calibrate_isolation_forest, raw_suspicion_score
 from fakenumdetect.avaliacao.ModuleMetricas import evaluate, find_best_f1_threshold, append_result_to_jsonl
 
-DATA_URL = "https://raw.githubusercontent.com/JarFraud/FraudDetection/master/data_FraudDetection_JAR2020.csv"
-import tempfile
-LOCAL_RAW_PATH = os.path.join(tempfile.gettempdir(), "jarfraud_full_experiment.csv")
-LOCAL_CLEAN_PATH = os.path.join(tempfile.gettempdir(), "jarfraud_full_experiment_clean.csv")
+from ModuleCacheDados import obter_jarfraud_limpo
 RESULTS_PATH = os.path.join(os.path.dirname(__file__), "..", "results", "results_isolation_forest.jsonl")
 
 
 def main():
-    if not os.path.exists(LOCAL_RAW_PATH):
-        print(f"Baixando {DATA_URL} ...")
-        urllib.request.urlretrieve(DATA_URL, LOCAL_RAW_PATH)
-
-    if not os.path.exists(LOCAL_CLEAN_PATH):
-        df = pd.read_csv(LOCAL_RAW_PATH)
-        feature_cols = [c for c in df.columns if c not in ("fyear", "gvkey", "p_aaer", "misstate")]
-        before = len(df)
-        df = df.dropna(subset=feature_cols)
-        print(f"Removidas {before - len(df)} linhas com NaN ({(before - len(df)) / before:.1%})")
-        df.to_csv(LOCAL_CLEAN_PATH, index=False)
-
-    bundle = load_jarfraud(LOCAL_CLEAN_PATH)
+    bundle = load_jarfraud(obter_jarfraud_limpo())
     print(f"Dataset: {bundle.name} | X shape: {bundle.X.shape}")
     print(f"Treino: {len(bundle.train_idx)} | Val: {len(bundle.val_idx)} | "
           f"Teste: {len(bundle.test_idx)} ({(bundle.y_test == 1).sum()} fraudes)")

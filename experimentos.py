@@ -19,6 +19,8 @@ EXPERIMENTS = [
 def run_script(script_path):
     """Carrega e executa a função main() de um script sem modificar o arquivo original."""
     script_name = os.path.splitext(os.path.basename(script_path))[0]
+    # os scripts importam módulos da própria pasta (ex.: ModuleCacheDados)
+    sys.path.insert(0, os.path.dirname(os.path.abspath(script_path)))
     
     # Carrega o módulo dinamicamente
     spec = importlib.util.spec_from_file_location(script_name, script_path)

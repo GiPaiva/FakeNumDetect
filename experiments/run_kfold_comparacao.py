@@ -48,7 +48,6 @@ tecnica, com a unidade base x semente (40 pares), corrigido por BH.
 
 import os
 import sys
-import tempfile
 
 import numpy as np
 from sklearn.preprocessing import StandardScaler
@@ -56,6 +55,7 @@ from scipy.stats import friedmanchisquare
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+from ModuleCacheDados import obter_fakedata, obter_jarfraud_limpo
 from fakenumdetect.preprocessamento.ModuleLoaderADBench import load_adbench
 from fakenumdetect.preprocessamento.ModuleLoaderMacrOData import load_macrodata
 from fakenumdetect.preprocessamento.ModuleLoaderFakeData import load_fakedata
@@ -131,23 +131,9 @@ def _carregar_bundle(nome_dataset):
         fixture = os.path.join(HERE, "..", "tests", "fixtures", "AcademicAnomaly.npz")
         return load_macrodata(fixture)
     if nome_dataset == "fakedata_real_experiment":
-        local_path = os.path.join(tempfile.gettempdir(), "fakedata_real_experiment.csv")
-        if not os.path.exists(local_path):
-            raise FileNotFoundError(
-                f"{local_path} nao encontrado, rode antes "
-                "experiments/run_comparacao_estatistica.py fakedata_real_experiment "
-                "pra baixar o CSV, ou baixe manualmente."
-            )
-        return load_fakedata(local_path)
+        return load_fakedata(obter_fakedata())
     if nome_dataset == "jarfraud_full_experiment_clean":
-        local_path = os.path.join(tempfile.gettempdir(), "jarfraud_full_experiment_clean.csv")
-        if not os.path.exists(local_path):
-            raise FileNotFoundError(
-                f"{local_path} nao encontrado, rode antes "
-                "experiments/run_comparacao_estatistica.py jarfraud_full_experiment_clean "
-                "pra baixar e limpar o CSV."
-            )
-        return load_jarfraud(local_path)
+        return load_jarfraud(obter_jarfraud_limpo())
     raise ValueError(f"Dataset desconhecido: {nome_dataset}")
 
 

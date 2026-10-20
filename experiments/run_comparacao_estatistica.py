@@ -22,10 +22,8 @@ Uso:
 import os
 import sys
 import tempfile
-import urllib.request
 
 import numpy as np
-import pandas as pd
 from sklearn.preprocessing import StandardScaler
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
@@ -38,6 +36,7 @@ from fakenumdetect.preprocessamento.ModuleDatasetBundle import split_train_for_p
 from fakenumdetect.ml.ModuleIsolationForest import calibrate_isolation_forest, raw_suspicion_score
 from fakenumdetect.ml.ModuleAutoencoder import calibrate_autoencoder, reconstruction_error
 from fakenumdetect.avaliacao.ModuleMetricas import evaluate, append_result_to_jsonl
+from ModuleCacheDados import obter_fakedata, obter_jarfraud_limpo
 from fakenumdetect.avaliacao.ModuleComparacaoEstatistica import (
     bootstrap_paired_metric_diff,
     wilcoxon_paired_datasets,
@@ -133,16 +132,7 @@ def rodar_macrodata():
 
 
 def rodar_fakedata():
-    data_url = (
-        "https://raw.githubusercontent.com/MSBradshaw/FakeData/master/"
-        "Data/Random-Data-Set/CNA-100/test_cna_random1.csv"
-    )
-    local_path = os.path.join(tempfile.gettempdir(), "fakedata_real_experiment.csv")
-    if not os.path.exists(local_path):
-        print(f"Baixando {data_url} ...")
-        urllib.request.urlretrieve(data_url, local_path)
-
-    bundle = load_fakedata(local_path)
+    bundle = load_fakedata(obter_fakedata())
     train_sub_idx, pseudo_val_idx = split_train_for_pseudo_validation(
         len(bundle.train_idx), val_fraction=0.2, random_state=42
     )
@@ -173,20 +163,7 @@ def rodar_fakedata():
 
 
 def rodar_jarfraud():
-    data_url = "https://raw.githubusercontent.com/JarFraud/FraudDetection/master/data_FraudDetection_JAR2020.csv"
-    local_raw = os.path.join(tempfile.gettempdir(), "jarfraud_full_experiment.csv")
-    local_clean = os.path.join(tempfile.gettempdir(), "jarfraud_full_experiment_clean.csv")
-
-    if not os.path.exists(local_raw):
-        print(f"Baixando {data_url} ...")
-        urllib.request.urlretrieve(data_url, local_raw)
-    if not os.path.exists(local_clean):
-        df = pd.read_csv(local_raw)
-        feature_cols = [c for c in df.columns if c not in ("fyear", "gvkey", "p_aaer", "misstate")]
-        df = df.dropna(subset=feature_cols)
-        df.to_csv(local_clean, index=False)
-
-    bundle = load_jarfraud(local_clean)
+    bundle = load_jarfraud(obter_jarfraud_limpo())
     scaler = StandardScaler()
     X_train_s = scaler.fit_transform(bundle.X_train)
     X_val_s = scaler.transform(bundle.X_val)

@@ -39,7 +39,7 @@ from fakenumdetect.ml.ModuleIsolationForest import calibrate_isolation_forest, r
 from fakenumdetect.ml.ModuleAutoencoder import calibrate_autoencoder, reconstruction_error, determine_threshold_mad
 from fakenumdetect.avaliacao.ModuleMetricas import evaluate, append_result_to_jsonl
 
-from run_isolation_forest_fakedata import DATA_URL, LOCAL_PATH
+from ModuleCacheDados import obter_fakedata
 
 RESULTS_PATH = os.path.join(os.path.dirname(__file__), "..", "results", "results_artefato_precisao_fakedata.jsonl")
 CASAS = 2
@@ -92,11 +92,7 @@ def _autoencoder(bundle, testes):
 
 
 def main():
-    if not os.path.exists(LOCAL_PATH):
-        import urllib.request
-        print(f"Baixando {DATA_URL} ...")
-        urllib.request.urlretrieve(DATA_URL, LOCAL_PATH)
-    bundle = load_fakedata(LOCAL_PATH)
+    bundle = load_fakedata(obter_fakedata())
 
     X_arred = np.where(bundle.y[:, None] == 1, np.round(bundle.X, CASAS), bundle.X)
     diag = {"original": diagnostico(bundle.X, bundle.y), "fabricados_arredondados": diagnostico(X_arred, bundle.y)}
