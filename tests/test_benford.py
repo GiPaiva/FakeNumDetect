@@ -1,3 +1,5 @@
+import os
+
 import numpy as np
 import pytest
 
@@ -248,3 +250,28 @@ def test_z_alarme_falso_controlado_pelo_bh(analisar):
 def test_z_sem_digitos_levanta_erro():
     with pytest.raises(ValueError):
         estatistica_z([0] * 9, benford_first_digit_probs(), range(1, 10))
+
+
+JARFRAUD_AMOSTRA = os.path.join(os.path.dirname(__file__), "fixtures", "jarfraud_colunas_amostra.npz")
+
+
+def _coluna_jarfraud(nome):
+    d = np.load(JARFRAUD_AMOSTRA, allow_pickle=True)
+    return d["X"][:, list(d["feature_names"]).index(nome)].astype(float)
+
+
+def test_benford_ignora_nan_e_inf_com_dado_real():
+    sale = _coluna_jarfraud("sale")
+    com_lixo = np.concatenate([sale, [np.nan, np.inf, -np.inf]])
+    assert analyze_first_digit(com_lixo)["p_value"] == pytest.approx(analyze_first_digit(sale)["p_value"])
+    assert analyze_second_digit(com_lixo)["n"] == analyze_second_digit(sale)["n"]
+
+
+def test_saida_traz_z_por_digito_e_aplicabilidade():
+    r = analyze_first_digit(_coluna_jarfraud("sale"))
+    assert len(r["z_por_digito"]) == 9
+    assert r["aplicabilidade"]["aplicavel"] is True
+    assert r["aplicabilidade"]["ordens_grandeza"] >= 2
+    pequeno = analyze_first_digit([1, 2, 3, 30, 400])
+    assert pequeno["aplicabilidade"]["aplicavel"] is False
+    assert "menos de 100" in pequeno["aplicabilidade"]["motivo"]

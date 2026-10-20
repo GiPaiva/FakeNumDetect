@@ -29,7 +29,8 @@ Referencia:
     (discussao do last-digit test como complemento ao Benford)
 """
 
-from typing import Iterable
+import math
+from typing import Iterable, Optional
 
 import numpy as np
 from scipy.stats import chisquare
@@ -40,10 +41,28 @@ ROUND_DIGITS = {0, 5}
 EXPECTED_ROUND_RATIO = len(ROUND_DIGITS) / 10  # 0.2, sob uniformidade
 
 
-def extract_last_digit(data: Iterable[float]) -> np.ndarray:
-    """Extrai o ultimo digito (unidade) de cada numero, apos arredondar
-    para o inteiro mais proximo. Valores None/invalidos sao descartados.
+def extract_last_digit(data: Iterable[float], casas_decimais: Optional[int] = None) -> np.ndarray:
+    """Extrai o ultimo digito de cada numero.
+
+    Padrao (`casas_decimais=None`): o digito das UNIDADES, apos arredondar
+    para o inteiro mais proximo. Ele so e o ultimo digito significativo
+    quando |x| >= 1 e os valores nao tem casas decimais relevantes; por
+    isso a analise por coluna so aplica o teste a valores com |x| >= 1000
+    (terminacao_aplicavel). Para valores menores, 3,7 e 4,2 viram 4.
+
+    Com `casas_decimais=d`, usa o digito da d-esima casa decimal (a
+    precisao declarada pelo usuario, a mesma para todos os valores): com
+    d=2, 3,47 -> 7 e 3,5 -> 0. NAO infira d dos proprios dados quando a
+    precisao varia entre registros: no JarFraud, a mesma coluna tem
+    valores com 0 a 3 casas, e tomar a 3a casa de todos cria zeros finais
+    que ninguem escreveu (cerca de 45% de finais 0 em colunas genuinas,
+    contra 10% esperados).
+
+    None, valores nao numericos, NaN e infinitos sao descartados.
     """
+    if casas_decimais is not None and (not isinstance(casas_decimais, int) or casas_decimais < 0):
+        raise ValueError("casas_decimais deve ser None ou um inteiro >= 0.")
+    escala = 1 if casas_decimais is None else 10 ** casas_decimais
     digits = []
     for x in data:
         if x is None:
@@ -52,8 +71,10 @@ def extract_last_digit(data: Iterable[float]) -> np.ndarray:
             x = float(x)
         except (TypeError, ValueError):
             continue
-        digits.append(int(round(abs(x))) % 10)
-    return np.array(digits)
+        if not math.isfinite(x):
+            continue
+        digits.append(int(round(abs(x) * escala)) % 10)
+    return np.array(digits, dtype=int)
 
 
 def uniform_digit_probs() -> np.ndarray:
@@ -61,15 +82,19 @@ def uniform_digit_probs() -> np.ndarray:
     return np.full(10, 0.1)
 
 
-def analyze_terminal_digits(data: Iterable[float]) -> dict:
+def analyze_terminal_digits(data: Iterable[float], casas_decimais: Optional[int] = None) -> dict:
     """Executa o teste de Terminacao de Digitos sobre um conjunto de dados.
 
+    `casas_decimais`: qual digito e o ultimo (ver extract_last_digit).
+
     Retorna contagens observadas, probabilidades observadas e esperadas
-    (uniforme), estatistica qui-quadrado, p-valor, MAD, e a proporcao de
+    (uniforme), estatistica qui-quadrado, p-valor, MAD, a proporcao de
     "numeros redondos" (terminados em 0 ou 5) comparada ao esperado sob
-    uniformidade (20%).
+    uniformidade (20%) e quantos valores foram descartados (None, nao
+    numericos, NaN ou infinitos).
     """
-    digits = extract_last_digit(data)
+    dados = list(data)
+    digits = extract_last_digit(dados, casas_decimais=casas_decimais)
     n = len(digits)
     if n == 0:
         raise EmptyDataError("Nenhum digito valido encontrado para analise.")
@@ -87,6 +112,8 @@ def analyze_terminal_digits(data: Iterable[float]) -> dict:
 
     return {
         "n": n,
+        "n_descartados": len(dados) - n,
+        "casas_decimais": casas_decimais,
         "observed_counts": counts,
         "observed_probs": observed_probs,
         "expected_probs": expected_probs,

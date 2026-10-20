@@ -29,11 +29,12 @@ Referencia:
 """
 
 import math
-from typing import Iterable, Literal
+from typing import Iterable, Literal, Optional
 
 import numpy as np
 
 from fakenumdetect.ModuleExcecoes import EmptyDataError
+from fakenumdetect.estatisticas.ModuleTerminacaoDigitos import extract_last_digit
 
 DigitPosition = Literal["first", "last", "all"]
 
@@ -47,39 +48,51 @@ def _significant_digit_string(x: float) -> str:
 
 
 def _natural_digits(x: float) -> list:
-    """Digitos reais do numero, sem completar com zeros artificiais.
+    """Digitos significativos do numero, sem completar com zeros
+    artificiais (modo "all").
 
-    Diferente de `_significant_digit_string`, aqui usamos a representacao
-    natural do numero (ex.: 45.6 -> [4, 5, 6], 900 -> [9, 0, 0]) — util
-    para o modo "all", onde queremos os digitos que realmente aparecem no
-    numero, nao uma mantissa preenchida artificialmente.
-
-    Limitacao conhecida: para numeros muito grandes ou muito pequenos,
-    `repr()` pode retornar notacao cientifica; esses casos extremos nao
-    sao tratados nesta primeira versao.
+    Ex.: 45.6 -> [4, 5, 6]; 900 -> [9, 0, 0]; 0.05 -> [5] (zeros a
+    esquerda nao sao significativos); 0.1 + 0.2 -> [3] (o numero e escrito
+    com no maximo 15 algarismos significativos, o que descarta o ruido do
+    ponto flutuante, 0.30000000000000004); 0 -> [] (sem algarismo
+    significativo). Notacao cientifica (1e20) usa so a mantissa.
     """
-    x = abs(x)
-    s = str(int(x)) if x == int(x) else repr(x)
-    return [int(ch) for ch in s if ch.isdigit()]
+    s = f"{abs(x):.15g}".split("e")[0].replace(".", "").lstrip("0")
+    return [int(ch) for ch in s]
 
 
-def extract_digits(data: Iterable[float], position: DigitPosition = "all") -> np.ndarray:
+def _finitos(data: Iterable[float]) -> list:
+    """Valores numericos finitos (descarta None, nao numericos, NaN e inf)."""
+    validos = []
+    for x in data:
+        if x is None:
+            continue
+        try:
+            x = float(x)
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(x):
+            validos.append(x)
+    return validos
+
+
+def extract_digits(data: Iterable[float], position: DigitPosition = "all",
+                   casas_decimais: Optional[int] = None) -> np.ndarray:
     """Extrai digitos de um conjunto de numeros.
 
     position:
         "first" - apenas o primeiro digito significativo de cada numero.
-        "last"  - apenas o ultimo digito (unidade) de cada numero inteiro
-                  (numeros sao arredondados para o inteiro mais proximo).
+        "last"  - o ultimo digito, com a mesma regra do teste de
+                  terminacao (extract_last_digit): o digito das unidades
+                  ou, com `casas_decimais`, o da casa decimal declarada.
         "all"   - todos os digitos significativos de cada numero.
+    None, valores nao numericos, NaN e infinitos sao descartados.
     """
+    if position == "last":
+        return extract_last_digit(data, casas_decimais=casas_decimais)
     digits = []
-    for x in data:
-        if x is None:
-            continue
-        x = abs(float(x))
-        if position == "last":
-            digits.append(int(round(x)) % 10)
-            continue
+    for x in _finitos(data):
+        x = abs(x)
         if x == 0:
             continue
         if position == "first":
@@ -109,14 +122,19 @@ def shannon_entropy(probs: np.ndarray) -> float:
     return entropy + 0.0  # normaliza eventual -0.0 para 0.0
 
 
-def analyze_shannon(data: Iterable[float], position: DigitPosition = "all") -> dict:
+def analyze_shannon(data: Iterable[float], position: DigitPosition = "all",
+                    casas_decimais: Optional[int] = None) -> dict:
     """Executa a analise de entropia de Shannon sobre um conjunto de dados.
+
+    `casas_decimais` so vale para position="last" (ver extract_digits).
 
     Retorna a entropia observada, a entropia maxima teorica (distribuicao
     uniforme sobre 10 digitos), a entropia normalizada (0 a 1, onde 1 =
-    maximamente aleatoria/uniforme) e a redundancia (1 - normalizada).
+    maximamente aleatoria/uniforme), a redundancia (1 - normalizada) e
+    quantos valores foram descartados (None, nao numericos, NaN ou inf).
     """
-    digits = extract_digits(data, position=position)
+    dados = list(data)
+    digits = extract_digits(dados, position=position, casas_decimais=casas_decimais)
     probs = digit_frequencies(digits, n_categories=10)
 
     entropy = shannon_entropy(probs)
@@ -125,6 +143,7 @@ def analyze_shannon(data: Iterable[float], position: DigitPosition = "all") -> d
 
     return {
         "n": len(digits),
+        "n_descartados": len(dados) - len(_finitos(dados)),
         "position": position,
         "digit_probs": probs,
         "entropy": entropy,

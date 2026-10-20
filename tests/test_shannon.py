@@ -1,3 +1,5 @@
+import math
+
 import numpy as np
 import pytest
 
@@ -70,3 +72,32 @@ def test_analyze_shannon_constant_data():
     assert result["entropy"] == 0.0
     assert result["normalized_entropy"] == 0.0
     assert result["redundancy"] == 1.0
+
+
+from fakenumdetect.estatisticas.ModuleShannon import _natural_digits
+from fakenumdetect.estatisticas.ModuleTerminacaoDigitos import extract_last_digit
+
+
+@pytest.mark.parametrize("x, esperado", [
+    (0.05, [5]),            # zeros a esquerda nao sao significativos
+    (0.1 + 0.2, [3]),       # sem o ruido 0.30000000000000004
+    (900, [9, 0, 0]),       # zeros finais de inteiro contam
+    (45.6, [4, 5, 6]),
+    (1e20, [1]),            # notacao cientifica: so a mantissa
+    (0, []),
+])
+def test_modo_all_usa_so_digitos_significativos(x, esperado):
+    assert _natural_digits(x) == esperado
+
+
+@pytest.mark.parametrize("position", ["first", "last", "all"])
+def test_nan_e_inf_nao_derrubam_e_sao_contados(position):
+    r = analyze_shannon([12.5, math.nan, math.inf, None, 37, "x"], position=position)
+    assert r["n_descartados"] == 4
+
+
+def test_modo_last_usa_a_mesma_regra_da_terminacao():
+    valores = [3.47, 3.5, 1234, 0.35]
+    assert list(extract_digits(valores, position="last")) == list(extract_last_digit(valores))
+    assert list(extract_digits(valores, position="last", casas_decimais=2)) == \
+        list(extract_last_digit(valores, casas_decimais=2))

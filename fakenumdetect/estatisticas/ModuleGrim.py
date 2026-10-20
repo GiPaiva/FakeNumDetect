@@ -57,7 +57,11 @@ def grim_test(mean_str: str, n: int) -> dict:
         n: tamanho da amostra (numero de observacoes).
 
     Retorna um dicionario com a media reportada, a soma inteira mais provavel,
-    a media reconstruida, e se o resultado e consistente ou nao.
+    a media reconstruida, se o resultado e consistente ou nao e se o teste
+    e informativo ('testavel'). Com n >= 10^casas_decimais, toda media com
+    essas casas pode ser obtida de alguma soma inteira (os passos de 1/n sao
+    menores que a ultima casa), e o GRIM sempre da consistente: o teste nao
+    diz nada (Brown e Heathers, 2017).
 
     Dois metodos de arredondamento sao testados (metade-para-cima e
     metade-para-par), pois diferentes softwares/planilhas arredondam de
@@ -87,6 +91,7 @@ def grim_test(mean_str: str, n: int) -> dict:
         "rounded_half_up": rounded_up,
         "rounded_half_even": rounded_even,
         "consistent": consistent,
+        "testavel": n < 10 ** decimals,
     }
 
 
@@ -101,6 +106,7 @@ def grim_summary(results: List[dict]) -> dict:
     inconsistent = sum(1 for r in results if not r["consistent"])
     return {
         "total": total,
+        "nao_testaveis": sum(1 for r in results if not r.get("testavel", True)),
         "consistent": total - inconsistent,
         "inconsistent": inconsistent,
         "inconsistent_ratio": (inconsistent / total) if total else 0.0,

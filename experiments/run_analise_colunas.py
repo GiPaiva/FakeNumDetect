@@ -17,7 +17,11 @@ unico dataset com colunas aptas a Benford e Terminacao). Em cada
 repeticao, sorteia 5 colunas aptas aos dois testes e substitui uma
 fracao dos valores por valores fabricados de um de dois tipos:
   - "inventado": uniforme entre os percentis 1 e 99 da coluna (um
-    humano "chutando" valores plausiveis; quebra Benford);
+    humano "chutando" valores plausiveis; quebra Benford), arredondado
+    para as mesmas casas decimais do valor real que substitui. Sem esse
+    arredondamento, o valor inventado tinha cerca de 15 algarismos
+    significativos, contra 5,3 dos reais, e a entropia de Shannon do
+    laudo captava a diferenca de precisao, e nao a fabricacao;
   - "arredondado": o valor real arredondado para a centena (quebra a
     Terminacao).
 Mede sensibilidade (colunas fabricadas sinalizadas) e taxa de falso
@@ -130,12 +134,19 @@ def parte_descritiva():
         append_result_to_jsonl(RESULTS_PATH, linha)
 
 
+def _casas_decimais(x):
+    """Casas decimais com que o valor esta escrito (15 algarismos
+    significativos, sem o ruido do ponto flutuante)."""
+    texto = f"{float(x):.15g}"
+    return len(texto.split(".")[1]) if "." in texto and "e" not in texto else 0
+
+
 def _fabricar(col, fracao, tipo, rng):
     col = col.copy()
     idx = rng.choice(len(col), size=max(1, int(round(fracao * len(col)))), replace=False)
     if tipo == "inventado":
         lo, hi = np.percentile(col[col > 0], [1, 99])
-        col[idx] = rng.uniform(lo, hi, size=len(idx))
+        col[idx] = [round(v, _casas_decimais(x)) for v, x in zip(rng.uniform(lo, hi, size=len(idx)), col[idx])]
     else:
         col[idx] = np.round(col[idx], -2)
     return col

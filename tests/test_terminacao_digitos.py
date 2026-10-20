@@ -1,3 +1,5 @@
+import os
+
 import numpy as np
 import pytest
 
@@ -127,3 +129,47 @@ def test_score_registro_jarfraud_real_genuino_igual_a_referencia():
     # diferenca das medias dentro de 4 erros-padrao (so acaso de amostragem)
     erro_padrao = np.sqrt(sa.var() / len(sa) + sc.var() / len(sc))
     assert abs(sa.mean() - sc.mean()) < 4 * erro_padrao
+
+
+JARFRAUD_AMOSTRA = os.path.join(os.path.dirname(__file__), "fixtures", "jarfraud_colunas_amostra.npz")
+
+
+def _coluna_jarfraud(nome):
+    d = np.load(JARFRAUD_AMOSTRA, allow_pickle=True)
+    return d["X"][:, list(d["feature_names"]).index(nome)].astype(float)
+
+
+def test_valores_menores_que_10_usam_unidade_por_padrao_e_casa_declarada_com_parametro():
+    # padrao: digito das unidades (3,7 e 4,2 viram 4); com a precisao
+    # declarada, o ultimo digito e o da casa decimal
+    assert list(extract_last_digit([3.7, 4.2, 0.36])) == [4, 4, 0]
+    assert list(extract_last_digit([3.7, 4.2, 0.36], casas_decimais=1)) == [7, 2, 4]
+    assert list(extract_last_digit([3.47, 3.5], casas_decimais=2)) == [7, 0]
+
+
+@pytest.mark.parametrize("casas", [-1, 1.5, "2"])
+def test_casas_decimais_invalidas(casas):
+    with pytest.raises(ValueError):
+        extract_last_digit([1234], casas_decimais=casas)
+
+
+def test_nan_e_inf_sao_descartados_e_contados_com_dado_real():
+    sale = _coluna_jarfraud("sale")
+    grandes = sale[np.abs(sale) >= 1000]
+    com_lixo = np.concatenate([grandes, [np.nan, np.inf, -np.inf]])
+    r_limpo = analyze_terminal_digits(grandes)
+    r = analyze_terminal_digits(list(com_lixo) + [None, "x"])
+    assert r["n"] == r_limpo["n"] and r["n_descartados"] == 5
+    assert r["p_value"] == pytest.approx(r_limpo["p_value"])
+
+
+def test_precisao_inferida_da_coluna_cria_zeros_falsos_no_jarfraud():
+    """Motivo de o padrao continuar no digito das unidades: no JarFraud,
+    a mesma coluna mistura valores com 0 a 3 casas decimais; tomar a 3a
+    casa de todos cria zeros finais que ninguem escreveu."""
+    sale = _coluna_jarfraud("sale")
+    grandes = sale[np.abs(sale) >= 1000]
+    zeros_unidade = np.mean(extract_last_digit(grandes) == 0)
+    zeros_3_casas = np.mean(extract_last_digit(grandes, casas_decimais=3) == 0)
+    assert 0.05 < zeros_unidade < 0.15  # perto dos 10% esperados
+    assert zeros_3_casas > 0.30

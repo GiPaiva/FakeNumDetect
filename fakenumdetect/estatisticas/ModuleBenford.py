@@ -59,14 +59,14 @@ def _significant_digit_string(x: float) -> str:
 def extract_first_digit(data: Iterable[float]) -> np.ndarray:
     """Extrai o primeiro digito significativo (1-9) de cada numero.
 
-    Zeros e valores invalidos sao descartados.
+    Zeros, None, NaN e infinitos sao descartados.
     """
     digits = []
     for x in data:
         if x is None:
             continue
         x = abs(float(x))
-        if x == 0:
+        if x == 0 or not math.isfinite(x):
             continue
         digits.append(int(_significant_digit_string(x)[0]))
     return np.array(digits)
@@ -78,14 +78,14 @@ def extract_second_digit(data: Iterable[float]) -> np.ndarray:
     Somente valores com |x| >= 10 sao considerados, como em Nigrini (2012).
     Abaixo disso a mantissa em notacao cientifica e completada com zeros
     (ex.: 5 -> "5000..."), e o numero 5 seria contado como 2o digito 0.
-    Zeros, None e valores com |x| < 10 sao descartados.
+    Zeros, None, NaN, infinitos e valores com |x| < 10 sao descartados.
     """
     digits = []
     for x in data:
         if x is None:
             continue
         x = abs(float(x))
-        if x < 10:
+        if x < 10 or not math.isfinite(x):
             continue
         digits.append(int(_significant_digit_string(x)[1]))
     return np.array(digits)
@@ -201,20 +201,20 @@ def analyze_first_digit(data: Iterable[float], exigir_aplicavel: bool = False) -
     e esperadas, estatistica qui-quadrado, p-valor, MAD, classificacao de
     conformidade e estatistica Z de cada digito, com os digitos que se
     afastam do esperado em 'digitos_desviantes' (Nigrini, 2012; ver
-    estatistica_z).
+    estatistica_z), e a 'aplicabilidade' (benford_aplicavel: 'aplicavel',
+    'motivo' e 'ordens_grandeza'), sempre informada, mesmo sem exigi-la.
     """
-    if exigir_aplicavel:
-        # importado aqui: ModuleAnaliseColunas importa este modulo
-        from fakenumdetect.estatisticas.ModuleAnaliseColunas import benford_aplicavel
-        dados = np.array([np.nan if x is None else x for x in data], dtype=float)
-        ap = benford_aplicavel(dados)
-        if not ap["aplicavel"]:
-            raise BenfordInapplicableError(
-                f"A Lei de Benford nao se aplica a estes dados: {ap['motivo']}. Alternativas: "
-                "terminacao de digitos (valores com |x| >= 1000) ou, por registro, Isolation Forest e autoencoder.")
-        data = dados
-    digits = extract_first_digit(data)
-    return _analyze(digits, range(1, 10), benford_first_digit_probs(), classify_mad_first_digit)
+    # importado aqui: ModuleAnaliseColunas importa este modulo
+    from fakenumdetect.estatisticas.ModuleAnaliseColunas import benford_aplicavel
+    dados = np.array([np.nan if x is None else x for x in data], dtype=float)
+    ap = benford_aplicavel(dados)
+    if exigir_aplicavel and not ap["aplicavel"]:
+        raise BenfordInapplicableError(
+            f"A Lei de Benford nao se aplica a estes dados: {ap['motivo']}. Alternativas: "
+            "terminacao de digitos (valores com |x| >= 1000) ou, por registro, Isolation Forest e autoencoder.")
+    digits = extract_first_digit(dados)
+    return {**_analyze(digits, range(1, 10), benford_first_digit_probs(), classify_mad_first_digit),
+            "aplicabilidade": ap}
 
 
 def analyze_second_digit(data: Iterable[float]) -> dict:

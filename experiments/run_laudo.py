@@ -19,7 +19,8 @@ Condicoes (registradas antes da execucao, com a expectativa):
     AE perto de 0,5; juntas ~ terminacao. AVISO: o seguro motivou a ideia
     de comparar com a referencia, entao nao e validacao independente;
   B JarFraud: referencia de 20000 linhas genuinas; lotes de 500 linhas;
-    25% dos valores inventados (uniformes entre P1 e P99) em 5 colunas.
+    25% dos valores inventados (uniformes entre P1 e P99, com as casas
+    decimais do valor substituido) em 5 colunas.
     Esperado: Benford vence; juntas ~ Benford;
   C JarFraud: 10% dos valores arredondados para a centena em 5 colunas.
     Esperado: terminacao vence; juntas ~ terminacao. Observado antes da

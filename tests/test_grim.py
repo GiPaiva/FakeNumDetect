@@ -1,3 +1,6 @@
+import csv
+import os
+
 import pytest
 
 from fakenumdetect.estatisticas.ModuleGrim import (
@@ -86,3 +89,31 @@ def test_grim_concorda_com_especialistas_artigos_pizza():
     divergentes = [l for l, a, g in zip(linhas, acusa, gabarito) if a != g]
     assert [(l["media"], l["n"]) for l in divergentes] == [("2.67", "40")]
     assert grim_test("2.67", 40)["predicted_mean"] == 2.675
+
+
+
+@pytest.mark.parametrize("media, n, testavel", [
+    ("3.5", 9, True),     # n < 10^1
+    ("3.5", 10, False),   # n = 10^1: toda media de 1 casa e possivel
+    ("3.48", 99, True),
+    ("3.48", 100, False),
+    ("4", 1, False),      # 0 casas: 10^0 = 1
+])
+def test_grim_sinaliza_quando_nao_e_testavel(media, n, testavel):
+    r = grim_test(media, n)
+    assert r["testavel"] is testavel
+    if not testavel:
+        assert r["consistent"] is True  # nao testavel: nunca acusa
+
+
+def test_nao_testaveis_no_resumo_com_medias_publicadas_reais():
+    """Nos artigos de pizza (van der Zee et al., 2017), as medias tem 2
+    casas (94) ou 3 (3) e n <= 62, entao todas sao testaveis; com n inflado
+    para 1000, nenhuma e."""
+    caminho = os.path.join(os.path.dirname(__file__), "fixtures", "grim_pizza_wansink.csv")
+    with open(caminho, encoding="utf-8") as f:
+        linhas = list(csv.DictReader(f))
+    reais = grim_test_batch([(l["media"], int(l["n"])) for l in linhas])
+    assert grim_summary(reais)["nao_testaveis"] == 0
+    inflados = grim_test_batch([(l["media"], 1000) for l in linhas])
+    assert grim_summary(inflados)["nao_testaveis"] == len(linhas)
