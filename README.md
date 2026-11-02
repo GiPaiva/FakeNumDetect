@@ -21,7 +21,7 @@ Projeto de Trabalho de Conclusão de Curso (TCC2, SENAC). O TCC1 definiu a propo
 | Relatório em HTML com gráficos (registros e colunas) | ✅ implementado; o PDF é gerado pelo "Imprimir > Salvar como PDF" do navegador |
 | API única no estilo scikit-learn (`fit`/`detect`/`report`, classe `FakeNumDetect`) | ✅ implementada; encadeia os módulos no mesmo caminho da validação cruzada |
 | Empacotamento e integração contínua (`pyproject.toml`, GitHub Actions em Python 3.10 e 3.13, cobertura mínima de 90%) | ✅ configurados; pacote validado com `twine check` e testado instalado fora do repositório |
-| Publicação no PyPI | ⏳ pacote pronto; falta o envio pela conta da autora |
+| Publicação no PyPI | ✅ publicada, versão 0.1.0: <https://pypi.org/project/fakenumdetect/> |
 
 ## Como a biblioteca analisa os dados
 
@@ -63,7 +63,7 @@ As pastas `datasets/` e `models/` existem localmente e ficam fora do Git.
 
 Requer Python 3.10 ou superior (desenvolvido com 3.13).
 
-Depois da publicação no PyPI:
+Pelo PyPI:
 
 ```bash
 pip install fakenumdetect
@@ -95,7 +95,7 @@ Para medir a cobertura de testes da biblioteca (linhas e ramos):
 python -m pytest -q --cov=fakenumdetect --cov-branch --cov-report=term-missing
 ```
 
-Cobertura atual: 97% (354 testes, medida com o comando acima).
+Cobertura atual: 97% (356 testes, medida com o comando acima).
 
 ## Exemplos de uso
 

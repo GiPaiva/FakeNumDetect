@@ -190,6 +190,15 @@ def test_regra_tira_benford_do_breastw_com_aviso(breastw):
     assert r.tecnicas["colunas_benford"] == []
 
 
+def test_relatorio_sem_regra_diz_que_benford_usou_todas(breastw, tmp_path):
+    d = FakeNumDetect(**CONFIG).fit(breastw.X_train)
+    r = d.detect(breastw.X_test)
+    assert r.tecnicas["regras_aplicabilidade"] is False
+    html = open(d.report(r, str(tmp_path / "r.html")), encoding="utf-8").read()
+    assert "O Benford usou todas as colunas" in html
+    assert "só as colunas em que ele se aplica" not in html
+
+
 def test_regra_benford_usa_so_colunas_aplicaveis_jarfraud(tmp_path):
     d0 = np.load(os.path.join(FIXTURES, "jarfraud_colunas_amostra.npz"))
     nomes = list(d0["feature_names"])
@@ -199,6 +208,7 @@ def test_regra_benford_usa_so_colunas_aplicaveis_jarfraud(tmp_path):
     r = d.detect(df.iloc[2000:2500])
     assert r.tecnicas["usadas"] == ["isolation_forest", "autoencoder", "benford"]
     assert r.tecnicas["colunas_benford"] == nomes          # a coluna de notas ficou de fora
+    assert r.tecnicas["regras_aplicabilidade"] is True
     esperado = benford_record_suspicion_score(df.iloc[2000:2500][nomes].to_numpy())
     np.testing.assert_allclose(d._scores_brutos(df.iloc[2000:2500].to_numpy())["benford"], esperado)
     html = open(d.report(r, str(tmp_path / "r.html")), encoding="utf-8").read()

@@ -275,6 +275,18 @@ def _achado_digitos(por_coluna: dict, alpha: float) -> str:
     return texto
 
 
+def _motivo_digitos(por_coluna: dict) -> str:
+    """Motivo de uma tecnica de digitos nao opinar: o motivo unico, se for o
+    mesmo em todas as colunas, ou o motivo de cada coluna, com o nome dela."""
+    motivos = {r["motivo"] for r in por_coluna.values()}
+    if len(motivos) == 1:
+        return motivos.pop()
+    texto = "; ".join(f"{c}: {r['motivo']}" for c, r in list(por_coluna.items())[:3])
+    if len(por_coluna) > 3:
+        texto += f"; e mais {len(por_coluna) - 3} colunas"
+    return texto
+
+
 def gerar_laudo(X_lote, nomes, referencia_digitos: list, registros: Dict[str, tuple],
                 excluidas: Optional[Dict[str, str]] = None, estatisticas_publicadas: Optional[pd.DataFrame] = None,
                 confianca_referencia: int = 5, rigor: int = 5, n_sorteios: int = 1000,
@@ -306,8 +318,7 @@ def gerar_laudo(X_lote, nomes, referencia_digitos: list, registros: Dict[str, tu
         detalhes[tec] = por_coluna
         p = simes(r["p"] for r in por_coluna.values())
         if p is None:
-            motivos = sorted({r["motivo"] for r in por_coluna.values()})
-            resultado[tec] = {"p": None, "motivo": "; ".join(motivos[:3])}
+            resultado[tec] = {"p": None, "motivo": _motivo_digitos(por_coluna)}
         else:
             resultado[tec] = {"p": p, "achado": _achado_digitos(por_coluna, alpha)}
 

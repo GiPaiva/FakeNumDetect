@@ -97,7 +97,8 @@ class ResultadoDeteccao:
     analisar_colunas. `arredondamento`: uma saida de
     comparar_arredondamento por grupo de colunas comparaveis (ou None).
     `tecnicas`: 'usadas' (lista), 'excluidas' ({tecnica: motivo}) e
-    'colunas_benford' (colunas usadas pelo Benford por registro).
+    'colunas_benford' (colunas usadas pelo Benford por registro) e
+    'regras_aplicabilidade' (se a regra de aplicabilidade estava ligada).
     `laudo`: saida de gerar_laudo; `laudo["tabela"]` tem uma linha por
     tecnica (suspeicao 0-100 do lote, se acusa e o que encontrou, ou o
     motivo de nao se aplicar) e a linha 'Juntas'.
@@ -322,7 +323,8 @@ class FakeNumDetect:
 
         tecnicas = {"usadas": list(self.metodos_),
                     "excluidas": {m: self.aplicabilidade_[m]["motivo"] for m in METODOS if m not in self.metodos_},
-                    "colunas_benford": [nomes[j] for j in self.colunas_benford_] if "benford" in self.metodos_ else []}
+                    "colunas_benford": [nomes[j] for j in self.colunas_benford_] if "benford" in self.metodos_ else [],
+                    "regras_aplicabilidade": self.regras_aplicabilidade}
         laudo = gerar_laudo(M, nomes, self.referencia_digitos_,
                             {m: (brutos[m], lim) for m, lim in self.limites_laudo_.items()},
                             excluidas=tecnicas["excluidas"], estatisticas_publicadas=estatisticas_publicadas,
