@@ -16,6 +16,7 @@ from fakenumdetect.estatisticas.ModuleShannon import analyze_shannon
 from fakenumdetect.estatisticas.ModuleTerminacaoDigitos import analyze_terminal_digits
 from fakenumdetect.pontuacao.ModuleLaudo import (
     ALPHA_POR_RIGOR,
+    _motivo_digitos,
     conferir_publicadas,
     contagens_digitos,
     estatistica_digitos,
@@ -167,3 +168,21 @@ def test_laudo_pela_api_e_no_relatorio(tmp_path):
     assert "Laudo do lote: as sete técnicas" in html and "confiança na referência 5 de 5" in html
     with pytest.raises(ValueError):
         FakeNumDetect(confianca_referencia=7)
+
+
+def test_motivo_de_digitos_diz_a_coluna():
+    # cancer de mama de Wisconsin (scikit-learn): poucos valores >= 1000, e a
+    # quantidade muda de coluna para coluna; o motivo precisa dizer qual e qual
+    from sklearn.datasets import load_breast_cancer
+    base = load_breast_cancer(as_frame=True)
+    dados = base.data
+    benignos = dados[base.target == 1].to_numpy()
+    ref = preparar_referencia(benignos)
+    rng = np.random.default_rng(0)
+    por_coluna = {nome: p_digitos_coluna(ref[j]["terminacao"], dados.to_numpy()[:, j], "terminacao", 5, 50, rng)
+                  for j, nome in enumerate(dados.columns)}
+    motivo = _motivo_digitos(por_coluna)
+    assert motivo.startswith("mean radius: ") and motivo.endswith("; e mais 27 colunas")
+    # o mesmo motivo em todas as colunas aparece uma vez so, sem nome
+    iguais = {nome: {"p": None, "motivo": "no lote: m"} for nome in dados.columns[:5]}
+    assert _motivo_digitos(iguais) == "no lote: m"

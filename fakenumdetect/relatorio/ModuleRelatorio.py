@@ -181,7 +181,7 @@ investigar primeiro; não é a probabilidade de fraude.</p>
 igual ou acima do limiar ({{ registros.limiar }}) foram marcados como suspeitos.</p>
 {% if tecnicas %}
 <p><strong>Técnicas usadas no score:</strong> {{ tecnicas.usadas|join(", ") }}.
-{% if tecnicas.colunas_benford %}O Benford usou só as colunas em que ele se aplica: {{ tecnicas.colunas_benford|join(", ") }}.{% endif %}</p>
+{% if tecnicas.colunas_benford %}{% if tecnicas.regras_aplicabilidade %}O Benford usou só as colunas em que ele se aplica: {{ tecnicas.colunas_benford|join(", ") }}.{% else %}O Benford usou todas as colunas, porque a regra de aplicabilidade está desligada (regras_aplicabilidade=False).{% endif %}{% endif %}</p>
 {% if tecnicas.excluidas %}<p><strong>Técnicas excluídas</strong>, porque não se aplicam a este tipo de dado:</p>
 <ul>{% for e in tecnicas.excluidas %}<li>{{ e.nome }}: {{ e.motivo }}</li>{% endfor %}</ul>{% endif %}
 {% endif %}
@@ -257,7 +257,8 @@ def gerar_relatorio_html(caminho_saida: str, titulo: str = "Relatório FakeNumDe
     `ids_registros`: identificadores dos registros (padrao: 0, 1, ...).
     `analise_colunas`: saida de `ModuleAnaliseColunas.analisar_colunas`.
     `tecnicas`: tecnicas do score por registro, como em
-    ResultadoDeteccao.tecnicas ('usadas', 'excluidas' e 'colunas_benford').
+    ResultadoDeteccao.tecnicas ('usadas', 'excluidas', 'colunas_benford' e
+    'regras_aplicabilidade').
     `laudo`: saida de ModuleLaudo.gerar_laudo (ResultadoDeteccao.laudo),
     mostrada como a primeira tabela do relatorio.
     Pelo menos um dos dois niveis precisa ser informado.
@@ -354,6 +355,7 @@ def gerar_relatorio_html(caminho_saida: str, titulo: str = "Relatório FakeNumDe
         tecnicas=None if not (tecnicas and registros) else {
             "usadas": [NOMES_TECNICAS.get(m, m) for m in tecnicas.get("usadas", [])],
             "colunas_benford": tecnicas.get("colunas_benford", []),
+            "regras_aplicabilidade": tecnicas.get("regras_aplicabilidade", True),
             "excluidas": [{"nome": NOMES_TECNICAS.get(m, m), "motivo": motivo}
                           for m, motivo in tecnicas.get("excluidas", {}).items()],
         },

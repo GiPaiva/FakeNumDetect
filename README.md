@@ -21,7 +21,7 @@ Projeto de Trabalho de Conclusão de Curso (TCC2, SENAC). O TCC1 definiu a propo
 | Relatório em HTML com gráficos (registros e colunas) | ✅ implementado; o PDF é gerado pelo "Imprimir > Salvar como PDF" do navegador |
 | API única no estilo scikit-learn (`fit`/`detect`/`report`, classe `FakeNumDetect`) | ✅ implementada; encadeia os módulos no mesmo caminho da validação cruzada |
 | Empacotamento e integração contínua (`pyproject.toml`, GitHub Actions em Python 3.10 e 3.13, cobertura mínima de 90%) | ✅ configurados; pacote validado com `twine check` e testado instalado fora do repositório |
-| Publicação no PyPI | ⏳ pacote pronto; falta o envio pela conta da autora |
+| Publicação no PyPI | ✅ publicada, versão 0.1.0: <https://pypi.org/project/fakenumdetect/> |
 
 ## Como a biblioteca analisa os dados
 
@@ -63,7 +63,7 @@ As pastas `datasets/` e `models/` existem localmente e ficam fora do Git.
 
 Requer Python 3.10 ou superior (desenvolvido com 3.13).
 
-Depois da publicação no PyPI:
+Pelo PyPI:
 
 ```bash
 pip install fakenumdetect
@@ -95,7 +95,7 @@ Para medir a cobertura de testes da biblioteca (linhas e ramos):
 python -m pytest -q --cov=fakenumdetect --cov-branch --cov-report=term-missing
 ```
 
-Cobertura atual: 97% (354 testes, medida com o comando acima).
+Cobertura atual: 97% (356 testes, medida com o comando acima).
 
 ## Exemplos de uso
 
@@ -121,7 +121,7 @@ det.report(res, "relatorio.html")
 - Por padrão, as técnicas são combinadas pela **média simples**. Se você tiver dados rotulados (1 = fabricado, com as duas classes), `fit(X, X_cal=..., y_cal=...)` calibra os pesos por regressão logística.
 - `detect(X)` devolve `registros` (um `DataFrame` com o mesmo índice da entrada), `limiar`, `colunas` (análise por coluna) e, com `colunas_comparaveis=[["col_a", "col_b"]]`, `arredondamento` (consistência do arredondamento entre essas colunas).
 - `report(res, caminho)` gera o relatório em HTML.
-- `res.laudo["tabela"]`: o **laudo do lote** com as 7 técnicas. Cada uma diz quanto suspeita do lote inteiro (0 a 100) ou por que não se aplica, e a linha "Juntas" combina as que opinaram (correção de Simes). GRIM e SPRITE entram com `det.detect(dados, estatisticas_publicadas=tabela)` (colunas `media`, `n`, `dp`, `minimo`, `maximo`; média e DP como texto). Dois botões de 0 a 5: `confianca_referencia` (5 = comparar com os dados de referência; 0 = com a Lei de Benford e finais uniformes) e `rigor` (5 = aceita 5% de alarme falso; 0 = 0,1%). Escolha os dois antes de olhar o resultado. No experimento (`run_laudo.py`), o laudo separou sem erro a fabricação real do seguro, mas não superou a melhor técnica individual nas fabricações simuladas do JarFraud e, com valores inventados, ficou significativamente abaixo do teste de Benford.
+- `res.laudo["tabela"]`: o **laudo do lote** com as 7 técnicas. Cada uma diz quanto suspeita do lote inteiro (0 a 100) ou por que não se aplica, e a linha "Juntas" combina as que opinaram (correção de Simes). GRIM e SPRITE entram com `det.detect(dados, estatisticas_publicadas=tabela)` (colunas `media`, `n`, `dp`, `minimo`, `maximo`; média e DP como texto). Dois botões de 0 a 5: `confianca_referencia` (5 = comparar com os dados de referência; 0 = com a Lei de Benford e finais uniformes) e `rigor` (5 = aceita 5% de alarme falso; 0 = 0,1%). Escolha os dois antes de olhar o resultado. No experimento (`run_laudo.py`), o laudo acusou os 30 lotes com a fabricação real do seguro e 1 dos 30 honestos, mas não superou a melhor técnica individual nas fabricações simuladas do JarFraud e, com valores inventados, ficou significativamente abaixo do teste de Benford.
 - Erros de dado têm nome próprio (`EmptyDataError`, `InsufficientDataError`, `InvalidDataTypeError`, `BenfordInapplicableError`, `NoApplicableTechniqueError`), importáveis de `fakenumdetect`. Todos herdam de `FakeNumDetectError` (e de `ValueError`): `except FakeNumDetectError` trata qualquer problema no dado.
 - Opcional: `FakeNumDetect(regras_aplicabilidade=True)` tira da nota por registro as técnicas que não se aplicam ao tipo de dado (regra do TCC1): o Benford só usa as colunas cujos números variam pelo menos 2 ordens de grandeza, e o Autoencoder exige 2 colunas ou mais. O resultado informa as técnicas usadas e as excluídas (`res.tecnicas`), e o relatório também. Na validação cruzada, a regra não melhorou a nota em nenhum dos 4 datasets e piorou a média ponderada no AcademicAnomaly; por isso é opção, e não padrão.
 
