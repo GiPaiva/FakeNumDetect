@@ -21,7 +21,7 @@ Projeto de Trabalho de Conclusão de Curso (TCC2, SENAC). O TCC1 definiu a propo
 | Relatório em HTML com gráficos (registros e colunas) | ✅ implementado; o PDF é gerado pelo "Imprimir > Salvar como PDF" do navegador |
 | API única no estilo scikit-learn (`fit`/`detect`/`report`, classe `FakeNumDetect`) | ✅ implementada; encadeia os módulos no mesmo caminho da validação cruzada |
 | Empacotamento e integração contínua (`pyproject.toml`, GitHub Actions em Python 3.10 e 3.13, cobertura mínima de 90%) | ✅ configurados; pacote validado com `twine check` e testado instalado fora do repositório |
-| Publicação no PyPI | ✅ publicada, versão 0.1.0: <https://pypi.org/project/fakenumdetect/> |
+| Publicação no PyPI | 🟡 versão 0.1.1 no TestPyPI: <https://test.pypi.org/project/fakenumdetect/>; no PyPI, depois da avaliação da banca |
 
 ## Como a biblioteca analisa os dados
 
@@ -63,10 +63,10 @@ As pastas `datasets/` e `models/` existem localmente e ficam fora do Git.
 
 Requer Python 3.10 ou superior (desenvolvido com 3.13).
 
-Pelo PyPI:
+Pelo TestPyPI, o repositório de testes do PyPI (as dependências vêm do PyPI). A publicação no PyPI será feita posteriormente, após avaliação.
 
 ```bash
-pip install fakenumdetect
+pip install --index-url https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple/ fakenumdetect
 ```
 
 ## Instalação (ambiente de desenvolvimento)
@@ -81,7 +81,7 @@ source venv/bin/activate      # Windows: venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-O `requirements.txt` fixa as versões exatas do ambiente em que os testes e os resultados de `results/` foram gerados (Python 3.13.7), incluindo o PyOD, usado só num experimento. O `pyproject.toml`, usado por `pip install fakenumdetect`, aceita versões mais novas, para a biblioteca não entrar em conflito com outros pacotes do projeto de quem a usa.
+O `requirements.txt` fixa as versões exatas do ambiente em que os testes e os resultados de `results/` foram gerados (Python 3.13.7), incluindo o PyOD, usado só num experimento. O `pyproject.toml`, usado na instalação pelo `pip`, aceita versões mais novas, para a biblioteca não entrar em conflito com outros pacotes do projeto de quem a usa.
 
 Para rodar os testes:
 
@@ -226,7 +226,7 @@ Os scripts gravam resultados em `results/*.jsonl` **acrescentando linhas**. Para
 
 Os nomes de dataset aceitos são `4_breastw`, `AcademicAnomaly`, `fakedata_real_experiment` e `jarfraud_full_experiment_clean`.
 
-## Principais resultados até agora
+## Principais resultados
 
 - Nenhuma técnica isolada funciona bem em todos os domínios: o F1 médio da melhor técnica vai de cerca de 0,93 (breastw) a 0,03 (JarFraud).
 - O score unificado ponderado teve o maior F1 médio em 2 dos 4 datasets e ficou ligeiramente abaixo da melhor técnica nos outros 2, mas **não superou a melhor técnica individual com significância estatística** em nenhum deles. No nível de registro, a hipótese central do TCC recebe apoio parcial, e não confirmação. A conclusão se manteve ao repetir a validação cruzada com 10 sementes.
