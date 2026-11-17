@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "fakenumdetect"
-version = "0.1.0"
+version = "0.1.1"
 description = "Detecção de indícios de dados numéricos fabricados, combinando forense numérica e aprendizado de máquina."
 readme = "README.md"
 requires-python = ">=3.10"
