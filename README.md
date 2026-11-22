@@ -21,7 +21,7 @@ Projeto de Trabalho de Conclusão de Curso (TCC2, SENAC). O TCC1 definiu a propo
 | Relatório em HTML com gráficos (registros e colunas) | ✅ implementado; o PDF é gerado pelo "Imprimir > Salvar como PDF" do navegador |
 | API única no estilo scikit-learn (`fit`/`detect`/`report`, classe `FakeNumDetect`) | ✅ implementada; encadeia os módulos no mesmo caminho da validação cruzada |
 | Empacotamento e integração contínua (`pyproject.toml`, GitHub Actions em Python 3.10 e 3.13, cobertura mínima de 90%) | ✅ configurados; pacote validado com `twine check` e testado instalado fora do repositório |
-| Publicação no PyPI | 🟡 versão 0.1.1 no TestPyPI: <https://test.pypi.org/project/fakenumdetect/>; no PyPI, depois da avaliação da banca |
+| Publicação no PyPI | 🟡 versão 0.1.1 no TestPyPI: <https://test.pypi.org/project/fakenumdetect/>; no PyPI, posteriormente |
 
 ## Como a biblioteca analisa os dados
 
@@ -63,7 +63,7 @@ As pastas `datasets/` e `models/` existem localmente e ficam fora do Git.
 
 Requer Python 3.10 ou superior (desenvolvido com 3.13).
 
-Pelo TestPyPI, o repositório de testes do PyPI (as dependências vêm do PyPI). A publicação no PyPI será feita posteriormente, após avaliação.
+Pelo TestPyPI, o repositório de testes do PyPI (as dependências vêm do PyPI). A publicação no PyPI será feita posteriormente.
 
 ```bash
 pip install --index-url https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple/ fakenumdetect
